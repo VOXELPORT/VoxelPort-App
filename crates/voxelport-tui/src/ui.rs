@@ -7,7 +7,7 @@ use ratatui::widgets::{Block, Clear, List, ListItem, ListState, Paragraph, Wrap}
 use ratatui::Frame;
 
 use crate::app::App;
-use crate::wizard::{Wizard, TYPES};
+use crate::wizard::{Wizard, RAM_CHOICES, TYPES};
 
 pub fn draw(f: &mut Frame, app: &App) {
     let [body, footer] = Layout::vertical([Constraint::Min(5), Constraint::Length(2)]).areas(f.area());
@@ -27,8 +27,8 @@ pub fn draw(f: &mut Frame, app: &App) {
     );
 
     let summary = match app.servers.get(app.selected) {
-        Some(s) if app.running.as_deref() == Some(&s.id) => format!("{}  ·  {}  ·  {}  ·  {} online", s.name, s.kind, app.status, app.players),
-        Some(s) => format!("{}  ·  {}  ·  stopped", s.name, s.kind),
+        Some(s) if app.running.as_deref() == Some(&s.id) => format!("{}  ·  {}  ·  {}  ·  {}  ·  {} online", s.name, s.kind, gb(s.ram_mb), app.status, app.players),
+        Some(s) => format!("{}  ·  {}  ·  {}  ·  stopped", s.name, s.kind, gb(s.ram_mb)),
         None => "No servers yet. Press n to make one.".to_string(),
     };
     let title = if app.account.is_empty() { " VoxelPort ".to_string() } else { format!(" VoxelPort  ·  {} ", app.account) };
@@ -62,7 +62,7 @@ pub fn draw(f: &mut Frame, app: &App) {
         f.set_cursor_position(Position::new(command.x + 3 + tail.chars().count() as u16, command.y + 1));
     }
 
-    let keys = if app.input.is_some() { "enter send   tab or esc back to the menu keys" } else { "↑↓ choose  s start/stop  n new  enter command  p public  d Discord  q quit" };
+    let keys = if app.input.is_some() { "enter send   tab or esc back to the menu keys" } else { "↑↓ choose  s start/stop  n new  m memory  enter command  p public  d Discord  q quit" };
     f.render_widget(Paragraph::new(vec![Line::styled(app.message.as_str(), Style::new().fg(Color::Yellow)), Line::raw(keys)]), footer);
 
     if let Some(wizard) = &app.wizard {
@@ -78,14 +78,18 @@ pub fn draw(f: &mut Frame, app: &App) {
     }
 }
 
+fn gb(mb: u32) -> String {
+    if mb % 1024 == 0 { format!("{} GB", mb / 1024) } else { format!("{mb} MB") }
+}
+
 fn draw_wizard(f: &mut Frame, wizard: &Wizard) {
     let [_, middle, _] = Layout::vertical([Constraint::Percentage(10), Constraint::Percentage(80), Constraint::Percentage(10)]).areas(f.area());
     let [_, area, _] = Layout::horizontal([Constraint::Percentage(10), Constraint::Percentage(80), Constraint::Percentage(10)]).areas(middle);
     f.render_widget(Clear, area);
-    let list = |f: &mut Frame, title: &str, items: Vec<&str>, selected: usize| {
+    let list = |f: &mut Frame, title: String, items: Vec<String>, selected: usize| {
         let mut state = ListState::default().with_selected(Some(selected));
         let widget = List::new(items.into_iter().map(ListItem::new).collect::<Vec<_>>())
-            .block(Block::bordered().title(format!(" New server: {title} (enter next, esc cancel) ")))
+            .block(Block::bordered().title(format!(" {title} (enter next, esc cancel) ")))
             .highlight_style(Style::new().add_modifier(Modifier::REVERSED));
         f.render_stateful_widget(widget, area, &mut state);
     };
@@ -93,11 +97,13 @@ fn draw_wizard(f: &mut Frame, wizard: &Wizard) {
         f.render_widget(Paragraph::new(body).wrap(Wrap { trim: false }).block(Block::bordered().title(format!(" New server: {title} "))), area);
     };
     match wizard {
-        Wizard::Type { selected } => list(f, "type", TYPES.iter().map(|t| t.1).collect(), *selected),
+        Wizard::Type { selected } => list(f, "New server: type".into(), TYPES.iter().map(|t| t.1.to_string()).collect(), *selected),
         Wizard::LoadingVersions { .. } => text(f, "version", "Getting the list of versions… (esc cancels)".into()),
-        Wizard::Version { versions, selected, .. } => list(f, "version", versions.iter().map(String::as_str).collect(), *selected),
+        Wizard::Version { versions, selected, .. } => list(f, "New server: version".into(), versions.clone(), *selected),
+        Wizard::Ram { selected, .. } => list(f, "New server: memory (leave some for the computer)".into(), RAM_CHOICES.iter().map(|&mb| gb(mb)).collect(), *selected),
+        Wizard::ChangeRam { selected, .. } => list(f, "Memory (leave some for the computer)".into(), RAM_CHOICES.iter().map(|&mb| gb(mb)).collect(), *selected),
         Wizard::Name { name, .. } => text(f, "name", format!("> {name}_\n\nenter next, esc cancel")),
-        Wizard::Eula { kind, version, name } => text(f, "Minecraft EULA", format!("{name}: {kind} {version}\n\nRunning a Minecraft server means accepting Mojang's End User Licence Agreement:\nhttps://aka.ms/MinecraftEULA\n\nPress y to accept it and install. Press esc to cancel.")),
+        Wizard::Eula { kind, version, name, ram_mb } => text(f, "Minecraft EULA", format!("{name}: {kind} {version}, {}\n\nRunning a Minecraft server means accepting Mojang's End User Licence Agreement:\nhttps://aka.ms/MinecraftEULA\n\nPress y to accept it and install. Press esc to cancel.", gb(*ram_mb))),
         Wizard::Installing { progress } => text(f, "installing", format!("{progress}\n\nPlease wait.")),
     }
 }
@@ -116,13 +122,13 @@ mod tests {
 
     #[test]
     fn the_screen_shows_the_servers_the_console_and_the_keys() {
-        let mut app = App::new(vec![Server { id: "a".into(), name: "survival".into(), kind: "paper".into() }]);
+        let mut app = App::new(vec![Server { id: "a".into(), name: "survival".into(), kind: "paper".into(), ram_mb: 2048 }]);
         app.running = Some("a".into());
         app.status = "online".into();
         app.players = 3;
         app.log("[12:01] Alex joined the game".into());
         let s = screen(&app);
-        for part in ["● survival", "paper  ·  online  ·  3 online", "Alex joined the game", "s start/stop"] {
+        for part in ["● survival", "paper  ·  2 GB  ·  online  ·  3 online", "Alex joined the game", "s start/stop"] {
             assert!(s.contains(part), "missing {part:?} in:\n{s}");
         }
         println!("{s}");
@@ -130,7 +136,7 @@ mod tests {
 
     #[test]
     fn the_public_address_and_the_sign_in_address_are_shown_in_full() {
-        let mut app = App::new(vec![Server { id: "a".into(), name: "s".into(), kind: "paper".into() }]);
+        let mut app = App::new(vec![Server { id: "a".into(), name: "s".into(), kind: "paper".into(), ram_mb: 2048 }]);
         app.running = Some("a".into());
         app.public = Some("play.voxelport.in:26001".into());
         assert!(screen(&app).contains("play.voxelport.in:26001"));
@@ -140,7 +146,7 @@ mod tests {
 
     #[test]
     fn the_command_box_says_how_to_start_typing() {
-        let mut app = App::new(vec![Server { id: "a".into(), name: "s".into(), kind: "paper".into() }]);
+        let mut app = App::new(vec![Server { id: "a".into(), name: "s".into(), kind: "paper".into(), ram_mb: 2048 }]);
         assert!(screen(&app).contains("Start the server to type commands"));
         app.running = Some("a".into());
         assert!(screen(&app).contains("Press Enter to type a command"));
@@ -154,7 +160,7 @@ mod tests {
     #[test]
     fn the_eula_step_shows_the_link_and_how_to_accept() {
         let mut app = App::new(Vec::new());
-        app.wizard = Some(Wizard::Eula { kind: "paper", version: "26.3".into(), name: "s".into() });
+        app.wizard = Some(Wizard::Eula { kind: "paper", version: "26.3".into(), name: "s".into(), ram_mb: 2048 });
         let s = screen(&app);
         assert!(s.contains("aka.ms/MinecraftEULA") && s.contains("Press y"), "{s}");
     }

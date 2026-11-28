@@ -12,6 +12,14 @@ use voxelport_core::{bds, profiles};
 
 const FIRST_PORT: u64 = 25565;
 
+/// Changes the memory a server starts with.
+pub fn set_ram(data: &Path, id: &str, ram_mb: u32) -> Result<(), String> {
+    let mut change = serde_json::Map::new();
+    change.insert("minRamMb".into(), ram_mb.min(1024).into());
+    change.insert("maxRamMb".into(), ram_mb.into());
+    profiles::update(data, id, &change).map(|_| ())
+}
+
 pub enum Launch {
     Java(StartConfig),
     Bedrock(PathBuf),
@@ -28,7 +36,7 @@ fn free_port(data: &Path) -> u64 {
 }
 
 /// Downloads and sets up a server. The caller has had the person accept the EULA. Blocking.
-pub fn install(data: &Path, kind: &str, version: &str, name: &str, say: &dyn Fn(String)) -> Result<String, String> {
+pub fn install(data: &Path, kind: &str, version: &str, name: &str, ram_mb: u32, say: &dyn Fn(String)) -> Result<String, String> {
     let ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     let dir = data.join("servers").join(ms.to_string());
     let port = free_port(data);
@@ -47,7 +55,7 @@ pub fn install(data: &Path, kind: &str, version: &str, name: &str, say: &dyn Fn(
     })?;
     let profile = profiles::create(
         data,
-        &serde_json::json!({ "name": name, "type": kind, "version": version, "serverDir": dir.to_string_lossy(), "port": port, "minRamMb": 1024, "maxRamMb": 2048, "build": resolved.build }),
+        &serde_json::json!({ "name": name, "type": kind, "version": version, "serverDir": dir.to_string_lossy(), "port": port, "minRamMb": ram_mb.min(1024), "maxRamMb": ram_mb, "build": resolved.build }),
     )?;
     Ok(profile["name"].as_str().unwrap_or(name).to_string())
 }
@@ -93,6 +101,17 @@ pub async fn prepare(data: &Path, id: &str, say: impl Fn(String) + Send + Sync +
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changed_memory_is_saved() {
+        let data = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let p = profiles::create(data.path(), &serde_json::json!({ "name": "a", "type": "paper", "version": "26.3", "serverDir": dir.path().to_string_lossy(), "port": 25565, "minRamMb": 1024, "maxRamMb": 2048 })).unwrap();
+        let id = p["id"].as_str().unwrap();
+        set_ram(data.path(), id, 6144).unwrap();
+        let saved = profiles::get(data.path(), id).unwrap();
+        assert_eq!((saved["minRamMb"].as_u64(), saved["maxRamMb"].as_u64()), (Some(1024), Some(6144)));
+    }
 
     #[test]
     fn a_new_server_gets_a_port_no_other_server_uses() {

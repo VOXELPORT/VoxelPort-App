@@ -11,6 +11,7 @@ pub struct Server {
     pub id: String,
     pub name: String,
     pub kind: String,
+    pub ram_mb: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,7 +35,8 @@ pub enum Action {
     SignIn,
     CancelSignIn,
     LoadVersions(&'static str),
-    Install { kind: &'static str, version: String, name: String },
+    Install { kind: &'static str, version: String, name: String, ram_mb: u32 },
+    SetRam { id: String, ram_mb: u32 },
     Quit,
 }
 
@@ -106,7 +108,11 @@ impl App {
                     None
                 }
                 Step::LoadVersions(kind) => Some(Action::LoadVersions(kind)),
-                Step::Install { kind, version, name } => Some(Action::Install { kind, version, name }),
+                Step::Install { kind, version, name, ram_mb } => Some(Action::Install { kind, version, name, ram_mb }),
+                Step::SetRam { id, ram_mb } => {
+                    self.wizard = None;
+                    Some(Action::SetRam { id, ram_mb })
+                }
             };
         }
         if let Some(input) = &mut self.input {
@@ -147,6 +153,11 @@ impl App {
             Key::Char('p') => return Some(Action::GoPublic),
             Key::Char('d') => return Some(Action::SignIn),
             Key::Char('n') => self.wizard = Some(Wizard::start()),
+            Key::Char('m') => match self.servers.get(self.selected) {
+                Some(s) if self.running.as_deref() == Some(&s.id) => self.message = "Stop the server before changing its memory.".into(),
+                Some(s) => self.wizard = Some(Wizard::change_ram(s.id.clone(), s.ram_mb)),
+                None => {}
+            },
             Key::Char('q') => {
                 if self.running.is_none() {
                     return Some(Action::Quit);
@@ -168,7 +179,7 @@ mod tests {
         App::new(vec![server("a", "survival"), server("b", "creative")])
     }
     fn server(id: &str, name: &str) -> Server {
-        Server { id: id.into(), name: name.into(), kind: "paper".into() }
+        Server { id: id.into(), name: name.into(), kind: "paper".into(), ram_mb: 2048 }
     }
     fn typed(app: &mut App, text: &str) {
         for c in text.chars() {
@@ -356,6 +367,19 @@ mod tests {
         assert!(a.input.is_none() && a.message.contains("Stop the server"));
         a.running = None;
         assert_eq!(a.interrupt(), Some(Action::Quit));
+    }
+
+    #[test]
+    fn m_changes_the_memory_of_the_selected_server_but_not_while_it_runs() {
+        let mut a = app();
+        a.key(Key::Down);
+        a.key(Key::Char('m'));
+        a.key(Key::Down);
+        assert_eq!(a.key(Key::Enter), Some(Action::SetRam { id: "b".into(), ram_mb: 3072 }));
+        assert!(a.wizard.is_none());
+        a.running = Some("b".into());
+        a.key(Key::Char('m'));
+        assert!(a.wizard.is_none() && a.message.contains("Stop"), "{}", a.message);
     }
 
     #[test]

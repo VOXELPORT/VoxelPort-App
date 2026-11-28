@@ -289,11 +289,18 @@ pub async fn run(data: PathBuf, mut app: App) -> Result<(), String> {
                             let _ = tx.send(Note::Versions(kind, setup::versions(kind)));
                         });
                     }
-                    Some(Action::Install { kind, version, name }) => {
+                    Some(Action::SetRam { id, ram_mb }) => match setup::set_ram(&data, &id, ram_mb) {
+                        Ok(()) => {
+                            app.servers = crate::servers(&data);
+                            app.message = "Memory saved. It applies the next time the server starts.".into();
+                        }
+                        Err(e) => app.message = format!("Couldn't save: {e}"),
+                    },
+                    Some(Action::Install { kind, version, name, ram_mb }) => {
                         let (tx, data) = (notes_tx.clone(), data.clone());
                         tokio::task::spawn_blocking(move || {
                             let say = tx.clone();
-                            let result = setup::install(&data, kind, &version, &name, &move |line| {
+                            let result = setup::install(&data, kind, &version, &name, ram_mb, &move |line| {
                                 let _ = say.send(Note::Installing(line));
                             });
                             let _ = tx.send(Note::Installed(result));

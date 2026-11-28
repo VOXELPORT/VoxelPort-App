@@ -9,7 +9,8 @@ VoxelPort as a full-screen terminal app. Development preview, not released.
 |---|---|
 | ↑ ↓ | choose a server |
 | s | start; on a running server, press twice to stop |
-| n | new server (type, version, name, EULA) |
+| n | new server (type, version, name, memory, EULA) |
+| m | change the selected server's memory (while it is stopped) |
 | enter, tab or / | type a console command (tab or esc to leave) |
 | p | make public, or private again |
 | d | continue with Discord (needed to make a server public) |

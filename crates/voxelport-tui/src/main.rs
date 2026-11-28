@@ -47,7 +47,7 @@ fn servers(data: &Path) -> Vec<Server> {
         .iter()
         .map(|p| {
             let text = |k: &str| p[k].as_str().unwrap_or_default().to_string();
-            Server { id: text("id"), name: text("name"), kind: text("type") }
+            Server { id: text("id"), name: text("name"), kind: text("type"), ram_mb: p["maxRamMb"].as_u64().unwrap_or(2048) as u32 }
         })
         .collect()
 }
