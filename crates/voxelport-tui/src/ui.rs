@@ -13,7 +13,7 @@ use crate::wizard::{Wizard, RAM_CHOICES, TYPES};
 pub fn draw(f: &mut Frame, app: &App) {
     let [body, footer] = Layout::vertical([Constraint::Min(5), Constraint::Length(2)]).areas(f.area());
     let [list, right] = Layout::horizontal([Constraint::Length(24), Constraint::Min(20)]).areas(body);
-    let [head, console, command] = Layout::vertical([Constraint::Length(if app.public.is_some() { 4 } else { 3 }), Constraint::Min(3), Constraint::Length(3)]).areas(right);
+    let [head, console, command] = Layout::vertical([Constraint::Length(3 + u16::from(app.public.is_some()) + u16::from(app.bedrock.is_some())), Constraint::Min(3), Constraint::Length(3)]).areas(right);
 
     let items: Vec<ListItem> = app
         .servers
@@ -37,6 +37,9 @@ pub fn draw(f: &mut Frame, app: &App) {
     let mut about = vec![Line::raw(summary)];
     if let Some(address) = &app.public {
         about.push(Line::styled(format!("Public: {address}"), Style::new().add_modifier(Modifier::BOLD)));
+    }
+    if let Some(address) = &app.bedrock {
+        about.push(Line::styled(format!("Bedrock: {address}"), Style::new().add_modifier(Modifier::BOLD)));
     }
     f.render_widget(Paragraph::new(about).block(Block::bordered().title(title)), head);
 
@@ -164,6 +167,8 @@ mod tests {
         app.running = Some("a".into());
         app.public = Some("play.voxelport.in:26001".into());
         assert!(screen(&app).contains("play.voxelport.in:26001"));
+        app.bedrock = Some("play.voxelport.in  port 26002".into());
+        assert!(screen(&app).contains("port 26002") && screen(&app).contains(":26001"));
         app.sign_in_url = Some(format!("https://accounts.example.test/start?x={}END", "a".repeat(120)));
         assert!(screen(&app).contains("END"), "a long address wraps, so it can be copied");
     }

@@ -61,6 +61,8 @@ pub struct App {
     pub account: String,
     /// Some from the moment a server is being made public: "connecting" or the address players use.
     pub public: Option<String>,
+    /// The address Bedrock players use, once the relay has given a port.
+    pub bedrock: Option<String>,
     /// Some while a Discord sign-in waits for the browser.
     pub sign_in_url: Option<String>,
     /// Some while a new server is being set up.
@@ -73,7 +75,7 @@ pub struct App {
 
 impl App {
     pub fn new(servers: Vec<Server>) -> Self {
-        Self { servers, selected: 0, running: None, status: "stopped".into(), players: 0, console: VecDeque::new(), input: None, message: String::new(), allowed: false, account: String::new(), public: None, sign_in_url: None, wizard: None, menu: None, stop_asked: false }
+        Self { servers, selected: 0, running: None, status: "stopped".into(), players: 0, console: VecDeque::new(), input: None, message: String::new(), allowed: false, account: String::new(), public: None, bedrock: None, sign_in_url: None, wizard: None, menu: None, stop_asked: false }
     }
 
     /// Control characters are dropped, so nothing a server (or a player in chat) prints can drive the terminal.

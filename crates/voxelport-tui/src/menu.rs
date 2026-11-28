@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 use voxelport_core::settings::{self, Kind};
-use voxelport_core::{addon_registry, addons, backups, bds, profiles, removal, server_files, server_install, whitelist};
+use voxelport_core::{addon_registry, addons, backups, bds, bedrock_install, profiles, removal, server_files, server_install, whitelist};
 
 use crate::app::Key;
 
@@ -19,6 +19,8 @@ pub struct Ctx {
     pub id: String,
     pub running: bool,
     pub online: Vec<String>,
+    /// This server is public and the relay has answered.
+    pub public: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +43,9 @@ pub enum Effect {
     InstallAddon(Hit),
     Edit(PathBuf),
     Deleted(String),
+    Bedrock(bool),
+    ClaimAddress(String),
+    ReleaseAddress,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +73,8 @@ enum Page {
     Files(String),
     Delete,
     ConfirmDelete { files: bool },
+    Address,
+    NewAddress,
     Working,
 }
 
@@ -183,6 +190,11 @@ impl Menu {
                     rows.push((if addons::folder_for(&kind) == "mods" { "Mods" } else { "Plugins" }.into(), Item::Go(Page::Addons)));
                 }
                 rows.push(("Files".into(), Item::Go(Page::Files(String::new()))));
+                rows.push(("Custom address".into(), Item::Go(Page::Address)));
+                if bedrock_install::supported(&kind) {
+                    let on = p["bedrock"] == true;
+                    rows.push((format!("Bedrock players: {}", if on { "on" } else { "off" }), Item::Do(Effect::Bedrock(!on))));
+                }
                 rows.push(("Memory".into(), Item::Do(Effect::Memory)));
                 rows.push(("Delete server".into(), Item::Go(Page::Delete)));
                 name
@@ -323,6 +335,25 @@ impl Menu {
                 input = Some(String::new());
                 format!("Type {DELETE_WORD} to {} {name}", if *files { "delete" } else { "remove" })
             }
+            Page::Address => {
+                let mine = crate::public::load_address(&ctx.data);
+                if !mine.name.is_empty() {
+                    rows.push(info(&format!("Your address: {}", mine.address)));
+                }
+                if ctx.public {
+                    rows.push(("+ Choose a name".into(), Item::Go(Page::NewAddress)));
+                    if !mine.name.is_empty() {
+                        rows.push(("Remove my address".into(), Item::Do(Effect::ReleaseAddress)));
+                    }
+                } else {
+                    rows.push(info("Make this server public (p) to choose or remove an address."));
+                }
+                "Custom address (for supporters)".into()
+            }
+            Page::NewAddress => {
+                input = Some(String::new());
+                "The name before .voxelport.in".into()
+            }
             Page::Working => "Please wait".into(),
         };
         if !same {
@@ -342,6 +373,7 @@ impl Menu {
             Page::RemoveAddon { .. } | Page::Search | Page::Results(_) => Page::Addons,
             Page::Files(rel) if !rel.is_empty() => Page::Files(rel.rsplit_once('/').map_or(String::new(), |(up, _)| up.to_string())),
             Page::ConfirmDelete { .. } => Page::Delete,
+            Page::NewAddress => Page::Address,
             _ => Page::Root,
         })
     }
@@ -387,7 +419,7 @@ impl Menu {
                     }
                     Item::Do(effect) => {
                         // Slow jobs get a waiting page; their answer comes back through `finished` or `results`.
-                        if matches!(effect, Effect::Backup | Effect::Restore(_) | Effect::InstallAddon(_)) {
+                        if matches!(effect, Effect::Backup | Effect::Restore(_) | Effect::InstallAddon(_) | Effect::Bedrock(_)) {
                             self.note = "Working…".into();
                             self.go(Page::Working, ctx);
                         }
@@ -447,6 +479,16 @@ impl Menu {
                 self.go(Page::Working, ctx);
                 return Outcome::Do(Effect::Search(typed.trim().to_string()));
             }
+            Page::NewAddress => {
+                let name = typed.trim().to_lowercase();
+                if name.is_empty() || name.len() > 32 || !name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+                    self.note = "Use letters, digits and - only (up to 32).".into();
+                    return Outcome::Stay;
+                }
+                self.go(Page::Address, ctx);
+                self.note = "Asked the relay. The answer appears in the console.".into();
+                return Outcome::Do(Effect::ClaimAddress(name));
+            }
             Page::ConfirmDelete { files } => {
                 if typed.trim() != DELETE_WORD {
                     self.note = format!("Type {DELETE_WORD} exactly, or press esc.");
@@ -475,6 +517,7 @@ impl Menu {
         let page = match effect {
             Effect::Backup | Effect::Restore(_) => Page::Backups,
             Effect::Search(_) | Effect::InstallAddon(_) => Page::Addons,
+            Effect::ClaimAddress(_) | Effect::ReleaseAddress => Page::Address,
             _ => Page::Root,
         };
         self.go(page, ctx);
@@ -503,7 +546,7 @@ mod tests {
         std::fs::write(server.path().join("server.properties"), "motd=hi\npvp=true\nmax-players=20\nserver-port=25565\n").unwrap();
         std::fs::write(server.path().join("server.jar"), "x").unwrap();
         let p = profiles::create(data.path(), &json!({ "name": "alpha", "type": "paper", "version": "26.3", "serverDir": server.path().to_string_lossy(), "port": 25565, "minRamMb": 1024, "maxRamMb": 2048 })).unwrap();
-        let ctx = Ctx { data: data.path().to_path_buf(), id: p["id"].as_str().unwrap().to_string(), running: false, online: Vec::new() };
+        let ctx = Ctx { data: data.path().to_path_buf(), id: p["id"].as_str().unwrap().to_string(), running: false, online: Vec::new(), public: false };
         Fixture { _data: data, server, ctx }
     }
 
@@ -612,6 +655,27 @@ mod tests {
         m.key(Key::Esc, &f.ctx);
         assert!(m.labels().contains(&"plugins/"), "esc goes up one folder");
         assert_eq!(pick(&mut m, &f.ctx, "server.jar"), Outcome::Stay, "a jar is not opened");
+    }
+
+    #[test]
+    fn an_address_needs_a_public_server_and_a_sensible_name() {
+        let mut f = fixture();
+        let mut m = Menu::open(&f.ctx);
+        pick(&mut m, &f.ctx, "Custom address");
+        assert!(m.labels()[0].starts_with("Make this server public"));
+        f.ctx.public = true;
+        let mut m = Menu::open(&f.ctx);
+        pick(&mut m, &f.ctx, "Custom address");
+        pick(&mut m, &f.ctx, "+ Choose");
+        assert_eq!(type_in(&mut m, &f.ctx, "my server!"), Outcome::Stay);
+        assert_eq!(type_in(&mut m, &f.ctx, "Traz-SMP"), Outcome::Do(Effect::ClaimAddress("traz-smp".into())));
+    }
+
+    #[test]
+    fn bedrock_can_be_switched_on_for_paper() {
+        let f = fixture();
+        let mut m = Menu::open(&f.ctx);
+        assert_eq!(pick(&mut m, &f.ctx, "Bedrock players: off"), Outcome::Do(Effect::Bedrock(true)));
     }
 
     #[test]

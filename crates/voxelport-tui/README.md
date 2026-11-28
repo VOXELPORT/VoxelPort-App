@@ -14,7 +14,7 @@ VoxelPort as a full-screen terminal app. Development preview, not released.
 | enter, tab or / | type a console command (tab or esc to leave) |
 | p | make public, or private again |
 | d | continue with Discord (needed to make a server public) |
-| o | options: players and whitelist, settings, backups, plugins/mods, files, memory, delete |
+| o | options: players and whitelist, settings, backups, plugins/mods, files, custom address, Bedrock players, memory, delete |
 | x | delete the selected server (files go to the `trash` folder in the data folder) |
 | q, Ctrl+C | quit, once the server is stopped |
 
@@ -27,5 +27,5 @@ It keeps its own data (`%APPDATA%\voxelport-tui` or `~/.local/share/voxelport-tu
 - A real server install or Java download, and a real Minecraft server.
 
 ## Not built yet
-Automatic backups and backups while running, Bedrock and voice through the tunnel, custom addresses, public listing,
+Automatic backups and backups while running, voice chat through the tunnel, public listing,
 auto-sleep, modpacks, changing a server's version.

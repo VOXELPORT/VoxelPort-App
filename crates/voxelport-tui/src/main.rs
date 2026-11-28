@@ -5,6 +5,7 @@ mod app;
 mod jobs;
 mod menu;
 mod online;
+mod public;
 mod run;
 mod setup;
 mod ui;

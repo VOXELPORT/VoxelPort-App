@@ -11,6 +11,8 @@ use voxelport_core::identity::load_or_create_token;
 use voxelport_core::regions::{self, http_get_ok, measure_region, pick_region, Region, REGIONS};
 use voxelport_core::secrets;
 
+use crate::public::Route;
+
 pub struct Online {
     pub account: AppAccount,
     pub token: String,
@@ -77,10 +79,10 @@ fn open_browser(url: &str) {
     }
 }
 
-/// The relay addresses to try and the host players connect to: the fastest region, as the window app picks on "auto".
-pub async fn route() -> (Vec<String>, &'static str) {
-    let region: &'static Region = tokio::task::spawn_blocking(|| {
-        pick_region("auto", "", REGIONS, &|r| measure_region(r, 3, &|u| http_get_ok(u, Duration::from_secs(4)))).region
+/// The relay to use: the fastest region, or the one that owns the person's custom address (it only exists there).
+pub async fn route(address_region: String) -> Route {
+    let region: &'static Region = tokio::task::spawn_blocking(move || {
+        pick_region("auto", &address_region, REGIONS, &|r| measure_region(r, 3, &|u| http_get_ok(u, Duration::from_secs(4)))).region
     })
     .await
     .unwrap_or(&regions::REGIONS[0]);
@@ -88,5 +90,5 @@ pub async fn route() -> (Vec<String>, &'static str) {
         Some(local) => vec![local],
         None => region.relay_urls.iter().map(|u| u.to_string()).collect(),
     };
-    (urls, region.public_host)
+    Route { urls, host: region.public_host.to_string(), region: region.id.to_string() }
 }
