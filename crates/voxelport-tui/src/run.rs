@@ -1,6 +1,8 @@
 //! The live loop: keys in, server events in, screen out.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use ratatui::crossterm::event::{self, Event as Term, KeyCode, KeyEventKind, KeyModifiers};
@@ -9,6 +11,8 @@ use voxelport_core::tunnel::{StartParams, Tunnel, TunnelEvent};
 use voxelport_core::profiles;
 
 use crate::app::{Action, App, Key};
+use crate::jobs;
+use crate::menu::{Ctx, Effect, Menu, Outcome};
 use crate::online::{self, Online};
 use crate::setup::{self, Launch};
 use crate::ui;
@@ -51,6 +55,27 @@ enum Note {
     Versions(&'static str, Result<Vec<String>, String>),
     Installing(String),
     Installed(Result<String, String>),
+    Job(String, Effect, Result<String, String>),
+    Found(String, Effect, Result<Vec<crate::menu::Hit>, String>),
+}
+
+fn context(data: &Path, id: &str, app: &App, server: &ServerProcess) -> Ctx {
+    let mine = app.running.as_deref() == Some(id);
+    Ctx { data: data.to_path_buf(), id: id.to_string(), running: mine, online: if mine { server.online_names() } else { Vec::new() } }
+}
+
+/// Opens a text file in the person's editor and waits. The app's own key reading stops meanwhile, so a terminal editor
+/// gets every key.
+fn edit(path: &Path, paused: &AtomicBool) -> Result<(), String> {
+    let editor = std::env::var("VISUAL").or_else(|_| std::env::var("EDITOR")).unwrap_or_else(|_| if cfg!(windows) { "notepad".into() } else { "nano".into() });
+    paused.store(true, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(150));
+    ratatui::restore();
+    println!("Editing {} - close the editor to come back.", path.display());
+    let result = std::process::Command::new(&editor).arg(path).status();
+    let _ = ratatui::try_init();
+    paused.store(false, Ordering::SeqCst);
+    result.map(|_| ()).map_err(|e| format!("Couldn't open {editor}: {e}"))
 }
 
 /// The public side of the running server. `attempt` marks which "make public" an answer belongs to, so one that
@@ -131,13 +156,25 @@ pub async fn run(data: PathBuf, mut app: App) -> Result<(), String> {
     let (server, mut events) = ServerProcess::new(StopPolicy { grace: Duration::from_secs(30) });
     // The terminal library reads keys by blocking, so it gets a thread of its own.
     let (tx, mut keys) = tokio::sync::mpsc::unbounded_channel();
-    std::thread::spawn(move || {
-        while let Ok(e) = event::read() {
-            if tx.send(e).is_err() {
-                break;
+    let paused = Arc::new(AtomicBool::new(false));
+    let reader_paused = paused.clone();
+    std::thread::spawn(move || loop {
+        if reader_paused.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(50));
+            continue;
+        }
+        match event::poll(Duration::from_millis(100)) {
+            Ok(false) => {}
+            Ok(true) => {
+                if !event::read().is_ok_and(|e| tx.send(e).is_ok()) {
+                    break;
+                }
             }
+            Err(_) => break,
         }
     });
+    // Which server the open options menu is about.
+    let mut menu_for = String::new();
     let (notes_tx, mut notes) = tokio::sync::mpsc::unbounded_channel();
     let url_tx = notes_tx.clone();
     let online = Online::new(&data, move |url| {
@@ -213,6 +250,23 @@ pub async fn run(data: PathBuf, mut app: App) -> Result<(), String> {
                         *shown = progress;
                     }
                 }
+                Note::Job(id, effect, result) => {
+                    let said = result.unwrap_or_else(|e| e);
+                    let ctx = context(&data, &id, &app, &server);
+                    match &mut app.menu {
+                        Some(menu) if menu_for == id => menu.finished(&effect, said, &ctx),
+                        _ => app.message = said,
+                    }
+                }
+                Note::Found(id, effect, result) => {
+                    let ctx = context(&data, &id, &app, &server);
+                    if let Some(menu) = app.menu.as_mut().filter(|_| menu_for == id) {
+                        match result {
+                            Ok(hits) => menu.results(hits, &ctx),
+                            Err(e) => menu.finished(&effect, e, &ctx),
+                        }
+                    }
+                }
                 Note::Installed(result) => {
                     app.wizard = None;
                     match result {
@@ -245,6 +299,69 @@ pub async fn run(data: PathBuf, mut app: App) -> Result<(), String> {
             Some(term) = keys.recv() => {
                 let Term::Key(k) = term else { continue };
                 if k.kind != KeyEventKind::Press {
+                    continue;
+                }
+                // An open options menu takes every key (Ctrl+C closes it).
+                if app.menu.is_some() && !k.modifiers.contains(KeyModifiers::CONTROL) {
+                    let Some(key) = key_of(k.code) else { continue };
+                    let ctx = context(&data, &menu_for, &app, &server);
+                    let outcome = app.menu.as_mut().map(|m| m.key(key, &ctx)).unwrap_or(Outcome::Stay);
+                    match outcome {
+                        Outcome::Stay => app.servers = crate::servers(&data),
+                        Outcome::Close => app.menu = None,
+                        Outcome::Do(effect) => match effect {
+                            Effect::Memory => {
+                                app.menu = None;
+                                match app.servers.iter().find(|s| s.id == menu_for) {
+                                    Some(s) if app.running.as_deref() != Some(&s.id) => app.wizard = Some(Wizard::change_ram(s.id.clone(), s.ram_mb)),
+                                    _ => app.message = "Stop the server before changing its memory.".into(),
+                                }
+                            }
+                            Effect::Deleted(said) => {
+                                app.menu = None;
+                                app.servers = crate::servers(&data);
+                                app.selected = app.selected.min(app.servers.len().saturating_sub(1));
+                                app.console.clear();
+                                app.message = said;
+                            }
+                            Effect::Command(line) => {
+                                if !server.send_command(&line).await {
+                                    app.message = "The server did not take that command.".into();
+                                }
+                            }
+                            Effect::PlayerAction { action, name } => {
+                                let sent = server.player_action(action, &name).await;
+                                if let Some(menu) = &mut app.menu {
+                                    menu.note = if sent { format!("Sent: {action} {name}") } else { "The server did not take that.".into() };
+                                }
+                            }
+                            Effect::Edit(path) => {
+                                let result = edit(&path, &paused);
+                                let _ = terminal.clear();
+                                if let Some(menu) = &mut app.menu {
+                                    menu.note = match result {
+                                        Ok(()) if ctx.running => "Restart the server to apply changes.".into(),
+                                        Ok(()) => String::new(),
+                                        Err(e) => e,
+                                    };
+                                }
+                            }
+                            slow => {
+                                let (tx, data, id) = (notes_tx.clone(), data.clone(), menu_for.clone());
+                                let running = ctx.running;
+                                tokio::task::spawn_blocking(move || {
+                                    let note = match &slow {
+                                        Effect::Search(query) => Note::Found(id.clone(), slow.clone(), jobs::search(&data, &id, query)),
+                                        Effect::Backup => Note::Job(id.clone(), slow.clone(), jobs::backup(&data, &id)),
+                                        Effect::Restore(name) => Note::Job(id.clone(), slow.clone(), jobs::restore(&data, &id, name)),
+                                        Effect::InstallAddon(hit) => Note::Job(id.clone(), slow.clone(), jobs::install_addon(&data, &id, hit, running)),
+                                        _ => return,
+                                    };
+                                    let _ = tx.send(note);
+                                });
+                            }
+                        },
+                    }
                     continue;
                 }
                 let action = if k.modifiers.contains(KeyModifiers::CONTROL) {
@@ -288,6 +405,14 @@ pub async fn run(data: PathBuf, mut app: App) -> Result<(), String> {
                         tokio::task::spawn_blocking(move || {
                             let _ = tx.send(Note::Versions(kind, setup::versions(kind)));
                         });
+                    }
+                    Some(Action::Options(id)) => {
+                        app.menu = Some(Menu::open(&context(&data, &id, &app, &server)));
+                        menu_for = id;
+                    }
+                    Some(Action::Delete(id)) => {
+                        app.menu = Some(Menu::open_delete(&context(&data, &id, &app, &server)));
+                        menu_for = id;
                     }
                     Some(Action::SetRam { id, ram_mb }) => match setup::set_ram(&data, &id, ram_mb) {
                         Ok(()) => {

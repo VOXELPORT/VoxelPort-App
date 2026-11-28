@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 
+use crate::menu::Menu;
 use crate::wizard::{Step, Wizard};
 
 pub const CONSOLE_LINES: usize = 500;
@@ -37,6 +38,8 @@ pub enum Action {
     LoadVersions(&'static str),
     Install { kind: &'static str, version: String, name: String, ram_mb: u32 },
     SetRam { id: String, ram_mb: u32 },
+    Options(String),
+    Delete(String),
     Quit,
 }
 
@@ -62,13 +65,15 @@ pub struct App {
     pub sign_in_url: Option<String>,
     /// Some while a new server is being set up.
     pub wizard: Option<Wizard>,
+    /// Some while a server's options menu is open. It takes the keys.
+    pub menu: Option<Menu>,
     /// s was pressed once on a running server; a second s stops it.
     stop_asked: bool,
 }
 
 impl App {
     pub fn new(servers: Vec<Server>) -> Self {
-        Self { servers, selected: 0, running: None, status: "stopped".into(), players: 0, console: VecDeque::new(), input: None, message: String::new(), allowed: false, account: String::new(), public: None, sign_in_url: None, wizard: None, stop_asked: false }
+        Self { servers, selected: 0, running: None, status: "stopped".into(), players: 0, console: VecDeque::new(), input: None, message: String::new(), allowed: false, account: String::new(), public: None, sign_in_url: None, wizard: None, menu: None, stop_asked: false }
     }
 
     /// Control characters are dropped, so nothing a server (or a player in chat) prints can drive the terminal.
@@ -84,6 +89,9 @@ impl App {
     pub fn interrupt(&mut self) -> Option<Action> {
         if self.sign_in_url.is_some() || self.wizard.is_some() {
             return self.key(Key::Esc);
+        }
+        if self.menu.take().is_some() {
+            return None;
         }
         self.input = None;
         self.key(Key::Char('q'))
@@ -153,6 +161,8 @@ impl App {
             Key::Char('p') => return Some(Action::GoPublic),
             Key::Char('d') => return Some(Action::SignIn),
             Key::Char('n') => self.wizard = Some(Wizard::start()),
+            Key::Char('o') => return self.servers.get(self.selected).map(|s| Action::Options(s.id.clone())),
+            Key::Char('x') => return self.servers.get(self.selected).map(|s| Action::Delete(s.id.clone())),
             Key::Char('m') => match self.servers.get(self.selected) {
                 Some(s) if self.running.as_deref() == Some(&s.id) => self.message = "Stop the server before changing its memory.".into(),
                 Some(s) => self.wizard = Some(Wizard::change_ram(s.id.clone(), s.ram_mb)),
@@ -380,6 +390,15 @@ mod tests {
         a.running = Some("b".into());
         a.key(Key::Char('m'));
         assert!(a.wizard.is_none() && a.message.contains("Stop"), "{}", a.message);
+    }
+
+    #[test]
+    fn o_opens_options_and_x_asks_to_delete_the_selected_server() {
+        let mut a = app();
+        a.key(Key::Down);
+        assert_eq!(a.key(Key::Char('o')), Some(Action::Options("b".into())));
+        assert_eq!(a.key(Key::Char('x')), Some(Action::Delete("b".into())));
+        assert_eq!(App::new(Vec::new()).key(Key::Char('x')), None);
     }
 
     #[test]

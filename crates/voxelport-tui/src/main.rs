@@ -2,6 +2,8 @@
 //! Discord and make the server public. Development preview, not released.
 
 mod app;
+mod jobs;
+mod menu;
 mod online;
 mod run;
 mod setup;

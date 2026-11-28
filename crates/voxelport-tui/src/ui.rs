@@ -7,6 +7,7 @@ use ratatui::widgets::{Block, Clear, List, ListItem, ListState, Paragraph, Wrap}
 use ratatui::Frame;
 
 use crate::app::App;
+use crate::menu::Menu;
 use crate::wizard::{Wizard, RAM_CHOICES, TYPES};
 
 pub fn draw(f: &mut Frame, app: &App) {
@@ -62,8 +63,12 @@ pub fn draw(f: &mut Frame, app: &App) {
         f.set_cursor_position(Position::new(command.x + 3 + tail.chars().count() as u16, command.y + 1));
     }
 
-    let keys = if app.input.is_some() { "enter send   tab or esc back to the menu keys" } else { "↑↓ choose  s start/stop  n new  m memory  enter command  p public  d Discord  q quit" };
+    let keys = if app.input.is_some() { "enter send   tab or esc back to the menu keys" } else { "↑↓ s start/stop n new o options x delete enter command p public d Discord q quit" };
     f.render_widget(Paragraph::new(vec![Line::styled(app.message.as_str(), Style::new().fg(Color::Yellow)), Line::raw(keys)]), footer);
+
+    if let Some(menu) = &app.menu {
+        draw_menu(f, menu);
+    }
 
     if let Some(wizard) = &app.wizard {
         draw_wizard(f, wizard);
@@ -76,6 +81,25 @@ pub fn draw(f: &mut Frame, app: &App) {
         f.render_widget(Clear, middle);
         f.render_widget(Paragraph::new(text).wrap(Wrap { trim: false }).block(Block::bordered().title(" Sign in ")), middle);
     }
+}
+
+fn draw_menu(f: &mut Frame, menu: &Menu) {
+    let [_, middle, _] = Layout::vertical([Constraint::Percentage(5), Constraint::Percentage(90), Constraint::Percentage(5)]).areas(f.area());
+    let [_, area, _] = Layout::horizontal([Constraint::Percentage(6), Constraint::Percentage(88), Constraint::Percentage(6)]).areas(middle);
+    f.render_widget(Clear, area);
+    let block = Block::bordered().title(format!(" {} ", menu.title)).title_bottom(" enter choose · esc back ");
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    let [body, note] = Layout::vertical([Constraint::Min(1), Constraint::Length(2)]).areas(inner);
+    match &menu.input {
+        Some(input) => f.render_widget(Paragraph::new(format!("> {input}_")).wrap(Wrap { trim: false }), body),
+        None => {
+            let items: Vec<ListItem> = menu.labels().into_iter().map(|l| ListItem::new(l.to_string())).collect();
+            let mut state = ListState::default().with_selected((!items.is_empty()).then_some(menu.selected));
+            f.render_stateful_widget(List::new(items).highlight_style(Style::new().add_modifier(Modifier::REVERSED)), body, &mut state);
+        }
+    }
+    f.render_widget(Paragraph::new(menu.note.as_str()).wrap(Wrap { trim: true }).style(Style::new().fg(Color::Yellow)), note);
 }
 
 fn gb(mb: u32) -> String {
