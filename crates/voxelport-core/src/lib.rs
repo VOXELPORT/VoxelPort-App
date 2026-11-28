@@ -29,6 +29,7 @@ pub mod profiles;
 pub mod regions;
 pub mod relay_url;
 pub mod removal;
+pub mod secrets;
 pub mod runtime_info;
 pub mod server_files;
 pub mod server_install;

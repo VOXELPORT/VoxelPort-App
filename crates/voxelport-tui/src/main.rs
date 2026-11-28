@@ -1,9 +1,12 @@
-//! VoxelPort in the terminal. Stage 1: list servers, start and stop one, watch its console and type commands.
-//! Development preview: it does not yet enforce the Discord membership rule, so it must not be released.
+//! VoxelPort in the terminal. Stage 1: list servers, start and stop one, watch its console, type commands, sign in with
+//! Discord and make the server public. Development preview, not released.
 
 mod app;
+mod online;
 mod run;
+mod setup;
 mod ui;
+mod wizard;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

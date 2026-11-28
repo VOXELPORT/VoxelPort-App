@@ -1,0 +1,28 @@
+# voxelport-tui
+
+VoxelPort as a full-screen terminal app. Development preview, not released.
+
+    cargo run -p voxelport-tui                          open it
+    cargo run -p voxelport-tui -- add <server folder>   add a server you already have
+
+| Key | Does |
+|---|---|
+| ↑ ↓ | choose a server |
+| s | start or stop |
+| n | new server (type, version, name, EULA) |
+| enter | type a console command (esc to leave) |
+| p | make public, or private again |
+| d | continue with Discord (needed to make a server public) |
+| q, Ctrl+C | quit, once the server is stopped |
+
+It keeps its own data (`%APPDATA%\voxelport-tui` or `~/.local/share/voxelport-tui`); `--data <folder>` overrides.
+
+## Not tried yet
+- Any interactive session in a real terminal (the screen is tested by drawing into memory).
+- Linux, including building there.
+- A real Discord sign-in. It needs a browser on the same computer.
+- A real server install or Java download, and a real Minecraft server.
+
+## Not built yet
+Plugins and mods, files, backups, settings, Bedrock and voice through the tunnel, custom addresses, public listing,
+auto-sleep, deleting a server.

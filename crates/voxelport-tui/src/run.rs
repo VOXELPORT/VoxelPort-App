@@ -1,30 +1,25 @@
 //! The live loop: keys in, server events in, screen out.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use ratatui::crossterm::event::{self, Event as Term, KeyCode, KeyEventKind, KeyModifiers};
-use voxelport_core::server_process::{Event, ServerProcess, StartConfig, StopPolicy};
-use voxelport_core::{bds, java, profiles};
+use voxelport_core::server_process::{Event, ServerProcess, StopPolicy};
+use voxelport_core::tunnel::{StartParams, Tunnel, TunnelEvent};
+use voxelport_core::profiles;
 
 use crate::app::{Action, App, Key};
+use crate::online::{self, Online};
+use crate::setup::{self, Launch};
 use crate::ui;
+use crate::wizard::Wizard;
 
-async fn start(server: &ServerProcess, data: &Path, id: &str) -> Result<(), String> {
-    let profile = profiles::get(data, id).ok_or("Server profile not found.")?;
-    let dir = PathBuf::from(profile["serverDir"].as_str().unwrap_or_default());
-    if bds::is_bedrock_server(profile["type"].as_str().unwrap_or_default()) {
-        return server.start_bedrock(&dir).await.map_err(|e| e.to_string());
+async fn launch(server: &ServerProcess, launch: Launch) -> Result<(), String> {
+    match launch {
+        Launch::Java(cfg) => server.start(&cfg).await,
+        Launch::Bedrock(dir) => server.start_bedrock(&dir).await,
     }
-    let version = profile["version"].as_str().filter(|v| *v != "unknown");
-    let found = java::resolve(data, version, profile["javaMajor"].as_u64().unwrap_or(0) as u32).await;
-    if !found.satisfied {
-        return Err(format!("This server needs Java {}. Install it and try again.", found.required));
-    }
-    let ram = |k: &str, or: u32| profile[k].as_u64().map_or(or, |v| v as u32);
-    let mut cfg = StartConfig::new(dir, ram("minRamMb", 1024), ram("maxRamMb", 2048));
-    cfg.java_path = found.java_path;
-    server.start(&cfg).await.map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())
 }
 
 fn key_of(code: KeyCode) -> Option<Key> {
@@ -37,6 +32,92 @@ fn key_of(code: KeyCode) -> Option<Key> {
         KeyCode::Char(c) => Key::Char(c),
         _ => return None,
     })
+}
+
+/// Ask again as often as the window app does.
+const RECHECK: Duration = Duration::from_secs(15 * 60);
+/// How long quitting waits for the relay to hear the goodbye.
+const GOODBYE: Duration = Duration::from_secs(3);
+
+enum Note {
+    SignInUrl(String),
+    SignedIn(Result<(), String>),
+    Checked,
+    Route(u64, Vec<String>, &'static str),
+    /// A line about something being prepared, for the console.
+    Preparing(String),
+    Launch(u64, Result<Launch, String>),
+    Versions(&'static str, Result<Vec<String>, String>),
+    Installing(String),
+    Installed(Result<String, String>),
+}
+
+/// The public side of the running server. `attempt` marks which "make public" an answer belongs to, so one that
+/// arrives after the server stopped is ignored.
+#[derive(Default)]
+struct Public {
+    attempt: u64,
+    tunnel: Option<Tunnel>,
+    events: Option<tokio::sync::mpsc::UnboundedReceiver<TunnelEvent>>,
+    host: &'static str,
+}
+
+impl Public {
+    fn close(&mut self, app: &mut App) {
+        self.attempt += 1;
+        if let Some(t) = &self.tunnel {
+            t.stop();
+        }
+        app.public = None;
+    }
+
+    fn open(&mut self, urls: Vec<String>, host: &'static str, token: String, port: u16) {
+        let (tunnel, events) = Tunnel::new();
+        tunnel.start(StartParams {
+            relay_urls: urls,
+            token,
+            local_port: port,
+            client: Some(format!("terminal/{}", env!("CARGO_PKG_VERSION"))),
+            ..Default::default()
+        });
+        self.tunnel = Some(tunnel);
+        self.events = Some(events);
+        self.host = host;
+    }
+
+    async fn event(&mut self) -> Option<TunnelEvent> {
+        match &mut self.events {
+            Some(rx) => rx.recv().await,
+            None => std::future::pending().await,
+        }
+    }
+
+    fn show(&mut self, ev: Option<TunnelEvent>, app: &mut App) {
+        match ev {
+            Some(TunnelEvent::Assigned { port, .. }) if app.public.is_some() => {
+                let address = format!("{}:{port}", self.host);
+                app.log(format!("[VoxelPort] Public address: {address}"));
+                app.public = Some(address);
+            }
+            Some(TunnelEvent::Log(line)) => app.log(format!("[VoxelPort] {line}")),
+            Some(TunnelEvent::Error(e)) => {
+                app.log(format!("[VoxelPort] {e}"));
+                app.message = e;
+            }
+            Some(TunnelEvent::Notice { message, .. }) => app.log(format!("[VoxelPort] {message}")),
+            Some(TunnelEvent::Stopped) | None => {
+                self.events = None;
+                self.tunnel = None;
+                app.public = None;
+            }
+            _ => {}
+        }
+    }
+}
+
+fn account_state(online: &Online, app: &mut App) {
+    app.allowed = online.gate().allowed;
+    app.account = online.label();
 }
 
 fn stopped(app: &mut App) {
@@ -56,13 +137,98 @@ pub async fn run(data: PathBuf, mut app: App) -> Result<(), String> {
             }
         }
     });
+    let (notes_tx, mut notes) = tokio::sync::mpsc::unbounded_channel();
+    let url_tx = notes_tx.clone();
+    let online = Online::new(&data, move |url| {
+        let _ = url_tx.send(Note::SignInUrl(url));
+    });
+    let account = online.account.clone();
+    let checked = notes_tx.clone();
+    tokio::spawn(async move {
+        loop {
+            account.refresh_config().await;
+            account.refresh_status().await;
+            if checked.send(Note::Checked).is_err() {
+                break;
+            }
+            tokio::time::sleep(RECHECK).await;
+        }
+    });
+    let mut public = Public::default();
+    // Which start is being prepared; stopping moves it on, so a late answer starts nothing.
+    let mut starting: u64 = 0;
+    let mut port: u16 = 25565;
+    account_state(&online, &mut app);
     // init() also restores the terminal if the program panics.
-    let mut terminal = ratatui::init();
+    let mut terminal = ratatui::try_init().map_err(|e| format!("This needs an interactive terminal ({e})."))?;
     let result = loop {
         if let Err(e) = terminal.draw(|f| ui::draw(f, &app)) {
             break Err(e.to_string());
         }
+        // A server that is no longer running has nothing to be public.
+        if app.running.is_none() && app.public.is_some() {
+            public.close(&mut app);
+        }
         tokio::select! {
+            ev = public.event() => public.show(ev, &mut app),
+            Some(note) = notes.recv() => match note {
+                Note::SignInUrl(url) => app.sign_in_url = Some(url),
+                Note::SignedIn(result) => {
+                    app.sign_in_url = None;
+                    account_state(&online, &mut app);
+                    app.message = match result {
+                        Ok(()) => "Signed in.".into(),
+                        Err(e) => format!("Sign-in did not finish ({e}). Press d to try again."),
+                    };
+                }
+                Note::Checked => account_state(&online, &mut app),
+                Note::Preparing(line) => app.log(format!("[VoxelPort] {line}")),
+                Note::Launch(attempt, ready) => {
+                    if attempt == starting && app.running.is_some() {
+                        let result = match ready {
+                            Ok(ready) => launch(&server, ready).await,
+                            Err(e) => Err(e),
+                        };
+                        if let Err(e) = result {
+                            stopped(&mut app);
+                            app.log(format!("[VoxelPort] {e}"));
+                            app.message = e;
+                        }
+                    }
+                }
+                Note::Versions(kind, list) => match list {
+                    Ok(list) => {
+                        if let Some(w) = &mut app.wizard {
+                            w.versions(kind, list);
+                        }
+                    }
+                    Err(e) => {
+                        app.wizard = None;
+                        app.message = format!("Couldn't get the versions: {e}");
+                    }
+                },
+                Note::Installing(progress) => {
+                    if let Some(Wizard::Installing { progress: shown }) = &mut app.wizard {
+                        *shown = progress;
+                    }
+                }
+                Note::Installed(result) => {
+                    app.wizard = None;
+                    match result {
+                        Ok(name) => {
+                            app.servers = crate::servers(&data);
+                            app.selected = app.servers.len().saturating_sub(1);
+                            app.message = format!("{name} is ready. Press s to start it.");
+                        }
+                        Err(e) => app.message = format!("Install failed: {e}"),
+                    }
+                }
+                Note::Route(attempt, urls, host) => {
+                    if attempt == public.attempt && app.public.is_some() {
+                        public.open(urls, host, online.token.clone(), port);
+                    }
+                }
+            },
             Some(ev) = events.recv() => match ev {
                 Event::Log(line) => app.log(line),
                 Event::Players(n) => app.players = n,
@@ -80,41 +246,102 @@ pub async fn run(data: PathBuf, mut app: App) -> Result<(), String> {
                 if k.kind != KeyEventKind::Press {
                     continue;
                 }
-                // Ctrl+C is the same as asking to quit: a running server is never abandoned.
-                let key = if k.modifiers.contains(KeyModifiers::CONTROL) {
+                let action = if k.modifiers.contains(KeyModifiers::CONTROL) {
                     if k.code != KeyCode::Char('c') {
                         continue;
                     }
-                    app.input = None;
-                    Some(Key::Char('q'))
+                    app.interrupt()
                 } else {
-                    key_of(k.code)
+                    key_of(k.code).and_then(|key| app.key(key))
                 };
-                match key.and_then(|key| app.key(key)) {
+                match action {
                     Some(Action::Quit) => break Ok(()),
                     Some(Action::Start(id)) => {
                         app.console.clear();
                         app.running = Some(id.clone());
-                        app.status = "starting".into();
-                        if let Err(e) = start(&server, &data, &id).await {
-                            stopped(&mut app);
-                            app.message = e;
-                        }
+                        app.status = "preparing".into();
+                        port = profiles::get(&data, &id).and_then(|p| p["port"].as_u64()).and_then(|p| u16::try_from(p).ok()).unwrap_or(25565);
+                        // Java may have to be downloaded first, which must not freeze the screen.
+                        starting += 1;
+                        let (attempt, tx, data) = (starting, notes_tx.clone(), data.clone());
+                        tokio::spawn(async move {
+                            let say = tx.clone();
+                            let ready = setup::prepare(&data, &id, move |line| {
+                                let _ = say.send(Note::Preparing(line));
+                            })
+                            .await;
+                            let _ = tx.send(Note::Launch(attempt, ready));
+                        });
                     }
                     Some(Action::Stop) => {
-                        let server = server.clone();
-                        tokio::spawn(async move { server.stop().await });
+                        starting += 1;
+                        if server.is_running() {
+                            let server = server.clone();
+                            tokio::spawn(async move { server.stop().await });
+                        } else {
+                            stopped(&mut app); // still preparing: nothing to stop
+                        }
+                    }
+                    Some(Action::LoadVersions(kind)) => {
+                        let tx = notes_tx.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let _ = tx.send(Note::Versions(kind, setup::versions(kind)));
+                        });
+                    }
+                    Some(Action::Install { kind, version, name }) => {
+                        let (tx, data) = (notes_tx.clone(), data.clone());
+                        tokio::task::spawn_blocking(move || {
+                            let say = tx.clone();
+                            let result = setup::install(&data, kind, &version, &name, &move |line| {
+                                let _ = say.send(Note::Installing(line));
+                            });
+                            let _ = tx.send(Note::Installed(result));
+                        });
                     }
                     Some(Action::Command(line)) => {
                         if !server.send_command(&line).await {
                             app.message = "The server did not take that command.".into();
                         }
                     }
+                    Some(Action::GoPublic) => {
+                        // A tunnel still saying goodbye would fight the new one for this install's address.
+                        if public.tunnel.as_ref().is_some_and(Tunnel::is_live) {
+                            app.message = "Still disconnecting. Press p again in a moment.".into();
+                            continue;
+                        }
+                        app.public = Some("connecting".into());
+                        public.attempt += 1;
+                        let (attempt, tx) = (public.attempt, notes_tx.clone());
+                        tokio::spawn(async move {
+                            let (urls, host) = online::route().await;
+                            let _ = tx.send(Note::Route(attempt, urls, host));
+                        });
+                    }
+                    Some(Action::GoPrivate) => public.close(&mut app),
+                    Some(Action::SignIn) => {
+                        let (account, tx) = (online.account.clone(), notes_tx.clone());
+                        tokio::spawn(async move {
+                            let r = account.sign_in().await;
+                            let result = if r["ok"] == true { Ok(()) } else { Err(r["error"].as_str().unwrap_or("unknown").to_string()) };
+                            account.refresh_config().await;
+                            account.refresh_status().await;
+                            let _ = tx.send(Note::SignedIn(result));
+                        });
+                    }
+                    Some(Action::CancelSignIn) => online.account.cancel_sign_in(),
                     None => {}
                 }
             }
         }
     };
     ratatui::restore();
+    // Say goodbye to the relay, so the address is not held by a connection that no longer exists.
+    if let Some(tunnel) = public.tunnel.take() {
+        tunnel.stop();
+        let deadline = tokio::time::Instant::now() + GOODBYE;
+        while tunnel.is_live() && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
     result
 }

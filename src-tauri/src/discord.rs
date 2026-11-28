@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use tauri::{Emitter, Manager};
 use voxelport_core::account::{AccountOptions, OpenExternal, DEFAULT_SIGN_IN_TIMEOUT};
-use voxelport_core::gate::{evaluate_gate, Gate, GateInput};
+use voxelport_core::gate::{gate_for, Gate};
 use voxelport_core::identity::{mask_token, replace_token, short_id};
 
 use crate::{secrets, AppState};
@@ -65,16 +65,7 @@ fn now_ms() -> i64 {
 
 /// Whether this install may host publicly right now.
 pub fn current_gate(state: &AppState) -> Gate {
-    let snap = state.account.snapshot();
-    evaluate_gate(&GateInput {
-        existing_install: state.install.existing_install,
-        session: snap.session,
-        config: snap.config.as_ref(),
-        status: snap.status.as_ref(),
-        status_error: snap.status_error,
-        last_good: snap.last_good.as_ref(),
-        now: now_ms(),
-    })
+    gate_for(&state.account.snapshot(), state.install.existing_install, now_ms())
 }
 
 /// English or Hinglish, following the language the screens last announced.

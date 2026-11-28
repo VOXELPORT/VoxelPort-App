@@ -142,6 +142,19 @@ pub fn evaluate_gate(i: &GateInput) -> Gate {
     Gate { allowed: vd.allowed, must_sign_in: vd.must_sign_in, banner: if vd.allowed { Banner::None } else { Banner::Blocked }, reason: vd.reason, grace_days_left: None }
 }
 
+/// The gate for what the account currently knows.
+pub fn gate_for(snap: &crate::account::Snapshot, existing_install: bool, now: i64) -> Gate {
+    evaluate_gate(&GateInput {
+        existing_install,
+        session: snap.session,
+        config: snap.config.as_ref(),
+        status: snap.status.as_ref(),
+        status_error: snap.status_error,
+        last_good: snap.last_good.as_ref(),
+        now,
+    })
+}
+
 /// What `recordInstall` remembers: when this version first ran and whether the install is older than the requirement.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InstallRecord {

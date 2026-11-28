@@ -3,15 +3,16 @@
 use ratatui::layout::{Constraint, Layout, Position};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Line;
-use ratatui::widgets::{Block, List, ListItem, ListState, Paragraph};
+use ratatui::widgets::{Block, Clear, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui::Frame;
 
 use crate::app::App;
+use crate::wizard::{Wizard, TYPES};
 
 pub fn draw(f: &mut Frame, app: &App) {
     let [body, footer] = Layout::vertical([Constraint::Min(5), Constraint::Length(2)]).areas(f.area());
     let [list, right] = Layout::horizontal([Constraint::Length(24), Constraint::Min(20)]).areas(body);
-    let [head, console, command] = Layout::vertical([Constraint::Length(3), Constraint::Min(3), Constraint::Length(3)]).areas(right);
+    let [head, console, command] = Layout::vertical([Constraint::Length(if app.public.is_some() { 4 } else { 3 }), Constraint::Min(3), Constraint::Length(3)]).areas(right);
 
     let items: Vec<ListItem> = app
         .servers
@@ -28,9 +29,15 @@ pub fn draw(f: &mut Frame, app: &App) {
     let summary = match app.servers.get(app.selected) {
         Some(s) if app.running.as_deref() == Some(&s.id) => format!("{}  ·  {}  ·  {}  ·  {} online", s.name, s.kind, app.status, app.players),
         Some(s) => format!("{}  ·  {}  ·  stopped", s.name, s.kind),
-        None => "No servers yet. Quit, then:  voxelport-tui add <server folder>".to_string(),
+        None => "No servers yet. Press n to make one.".to_string(),
     };
-    f.render_widget(Paragraph::new(summary).block(Block::bordered().title(" VoxelPort ")), head);
+    let title = if app.account.is_empty() { " VoxelPort ".to_string() } else { format!(" VoxelPort  ·  {} ", app.account) };
+    // The address gets a line of its own, so it is never cut off.
+    let mut about = vec![Line::raw(summary)];
+    if let Some(address) = &app.public {
+        about.push(Line::styled(format!("Public: {address}"), Style::new().add_modifier(Modifier::BOLD)));
+    }
+    f.render_widget(Paragraph::new(about).block(Block::bordered().title(title)), head);
 
     let shown = console.height.saturating_sub(2) as usize;
     let lines: Vec<Line> = app.console.iter().skip(app.console.len().saturating_sub(shown)).map(|l| Line::raw(l.as_str())).collect();
@@ -46,8 +53,44 @@ pub fn draw(f: &mut Frame, app: &App) {
         f.set_cursor_position(Position::new(command.x + 3 + tail.chars().count() as u16, command.y + 1));
     }
 
-    let keys = if app.input.is_some() { "enter send   esc back to the list" } else { "↑↓ choose   s start/stop   enter type a command   q quit" };
+    let keys = if app.input.is_some() { "enter send   esc back to the list" } else { "↑↓ choose  s start/stop  n new  enter command  p public  d Discord  q quit" };
     f.render_widget(Paragraph::new(vec![Line::styled(app.message.as_str(), Style::new().fg(Color::Yellow)), Line::raw(keys)]), footer);
+
+    if let Some(wizard) = &app.wizard {
+        draw_wizard(f, wizard);
+    }
+
+    if let Some(url) = &app.sign_in_url {
+        let area = f.area();
+        let [_, middle, _] = Layout::vertical([Constraint::Percentage(15), Constraint::Percentage(70), Constraint::Percentage(15)]).areas(area);
+        let text = format!("Continue with Discord in the browser on this computer. If it did not open, copy this address into it:\n\n{url}\n\nWaiting. Press esc to cancel.");
+        f.render_widget(Clear, middle);
+        f.render_widget(Paragraph::new(text).wrap(Wrap { trim: false }).block(Block::bordered().title(" Sign in ")), middle);
+    }
+}
+
+fn draw_wizard(f: &mut Frame, wizard: &Wizard) {
+    let [_, middle, _] = Layout::vertical([Constraint::Percentage(10), Constraint::Percentage(80), Constraint::Percentage(10)]).areas(f.area());
+    let [_, area, _] = Layout::horizontal([Constraint::Percentage(10), Constraint::Percentage(80), Constraint::Percentage(10)]).areas(middle);
+    f.render_widget(Clear, area);
+    let list = |f: &mut Frame, title: &str, items: Vec<&str>, selected: usize| {
+        let mut state = ListState::default().with_selected(Some(selected));
+        let widget = List::new(items.into_iter().map(ListItem::new).collect::<Vec<_>>())
+            .block(Block::bordered().title(format!(" New server: {title} (enter next, esc cancel) ")))
+            .highlight_style(Style::new().add_modifier(Modifier::REVERSED));
+        f.render_stateful_widget(widget, area, &mut state);
+    };
+    let text = |f: &mut Frame, title: &str, body: String| {
+        f.render_widget(Paragraph::new(body).wrap(Wrap { trim: false }).block(Block::bordered().title(format!(" New server: {title} "))), area);
+    };
+    match wizard {
+        Wizard::Type { selected } => list(f, "type", TYPES.iter().map(|t| t.1).collect(), *selected),
+        Wizard::LoadingVersions { .. } => text(f, "version", "Getting the list of versions… (esc cancels)".into()),
+        Wizard::Version { versions, selected, .. } => list(f, "version", versions.iter().map(String::as_str).collect(), *selected),
+        Wizard::Name { name, .. } => text(f, "name", format!("> {name}_\n\nenter next, esc cancel")),
+        Wizard::Eula { kind, version, name } => text(f, "Minecraft EULA", format!("{name}: {kind} {version}\n\nRunning a Minecraft server means accepting Mojang's End User Licence Agreement:\nhttps://aka.ms/MinecraftEULA\n\nPress y to accept it and install. Press esc to cancel.")),
+        Wizard::Installing { progress } => text(f, "installing", format!("{progress}\n\nPlease wait.")),
+    }
 }
 
 #[cfg(test)]
@@ -77,7 +120,25 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_list_says_how_to_add_a_server() {
-        assert!(screen(&App::new(Vec::new())).contains("voxelport-tui add"));
+    fn the_public_address_and_the_sign_in_address_are_shown_in_full() {
+        let mut app = App::new(vec![Server { id: "a".into(), name: "s".into(), kind: "paper".into() }]);
+        app.running = Some("a".into());
+        app.public = Some("play.voxelport.in:26001".into());
+        assert!(screen(&app).contains("play.voxelport.in:26001"));
+        app.sign_in_url = Some(format!("https://accounts.example.test/start?x={}END", "a".repeat(120)));
+        assert!(screen(&app).contains("END"), "a long address wraps, so it can be copied");
+    }
+
+    #[test]
+    fn an_empty_list_says_how_to_make_a_server() {
+        assert!(screen(&App::new(Vec::new())).contains("Press n"));
+    }
+
+    #[test]
+    fn the_eula_step_shows_the_link_and_how_to_accept() {
+        let mut app = App::new(Vec::new());
+        app.wizard = Some(Wizard::Eula { kind: "paper", version: "26.3".into(), name: "s".into() });
+        let s = screen(&app);
+        assert!(s.contains("aka.ms/MinecraftEULA") && s.contains("Press y"), "{s}");
     }
 }
