@@ -7,6 +7,28 @@ use crate::wizard::{Step, Wizard};
 
 pub const CONSOLE_LINES: usize = 500;
 
+const PASTE_MAX: usize = 600;
+
+/// Checks a pasted address against the sign-in that is waiting (its port is in `start`) and returns what to ask it for.
+/// Anything else is refused, so this can never be used to make the app call some other address.
+fn callback(start: &str, pasted: &str) -> Result<(u16, String), &'static str> {
+    const NOT_IT: &str = "Paste the whole address that starts http://127.0.0.1";
+    const NO_CODE: &str = "That address has no sign-in code. Copy the whole of it.";
+    let text = pasted.trim().trim_matches(['"', '\'']);
+    let rest = text.strip_prefix("http://127.0.0.1:").or_else(|| text.strip_prefix("http://localhost:")).ok_or(NOT_IT)?;
+    let (port, path) = rest.split_at(rest.find('/').ok_or(NO_CODE)?);
+    let port: u16 = port.parse().map_err(|_| NOT_IT)?;
+    let waiting: u16 = start.split(['?', '&']).find_map(|p| p.strip_prefix("port=")).and_then(|p| p.parse().ok()).ok_or(NOT_IT)?;
+    if port != waiting {
+        return Err("That address is from an older attempt. Use the one from the link shown now.");
+    }
+    let safe = path.chars().all(|c| c.is_ascii_alphanumeric() || "/?=&_-.%".contains(c));
+    if !safe || !(path.starts_with("/?code=") || path.starts_with("/?error=")) {
+        return Err(NO_CODE);
+    }
+    Ok((port, path.to_string()))
+}
+
 #[derive(Debug, Clone)]
 pub struct Server {
     pub id: String,
@@ -35,6 +57,8 @@ pub enum Action {
     GoPrivate,
     SignIn,
     CancelSignIn,
+    /// The address a browser elsewhere ended on, to be opened on this machine.
+    PasteSignIn { port: u16, path: String },
     LoadVersions(&'static str),
     Install { kind: &'static str, version: String, name: String, ram_mb: u32 },
     SetRam { id: String, ram_mb: u32 },
@@ -65,6 +89,8 @@ pub struct App {
     pub bedrock: Option<String>,
     /// Some while a Discord sign-in waits for the browser.
     pub sign_in_url: Option<String>,
+    /// What has been pasted into the sign-in screen.
+    pub pasted: String,
     /// Some while a new server is being set up.
     pub wizard: Option<Wizard>,
     /// Some while a server's options menu is open. It takes the keys.
@@ -75,7 +101,7 @@ pub struct App {
 
 impl App {
     pub fn new(servers: Vec<Server>) -> Self {
-        Self { servers, selected: 0, running: None, status: "stopped".into(), players: 0, console: VecDeque::new(), input: None, message: String::new(), allowed: false, account: String::new(), public: None, bedrock: None, sign_in_url: None, wizard: None, menu: None, stop_asked: false }
+        Self { servers, selected: 0, running: None, status: "stopped".into(), players: 0, console: VecDeque::new(), input: None, message: String::new(), allowed: false, account: String::new(), public: None, bedrock: None, sign_in_url: None, pasted: String::new(), wizard: None, menu: None, stop_asked: false }
     }
 
     /// Control characters are dropped, so nothing a server (or a player in chat) prints can drive the terminal.
@@ -103,10 +129,28 @@ impl App {
         self.message.clear();
         // Only the very next key can confirm a stop.
         let confirming = std::mem::take(&mut self.stop_asked);
-        if self.sign_in_url.is_some() {
-            if key == Key::Esc {
-                self.sign_in_url = None;
-                return Some(Action::CancelSignIn);
+        if let Some(url) = &self.sign_in_url {
+            match key {
+                Key::Esc => {
+                    self.sign_in_url = None;
+                    self.pasted.clear();
+                    return Some(Action::CancelSignIn);
+                }
+                Key::Backspace => {
+                    self.pasted.pop();
+                }
+                Key::Char(c) if self.pasted.len() < PASTE_MAX => self.pasted.push(c),
+                Key::Enter if !self.pasted.trim().is_empty() => match callback(url, &self.pasted) {
+                    Ok((port, path)) => {
+                        self.pasted.clear();
+                        return Some(Action::PasteSignIn { port, path });
+                    }
+                    Err(why) => {
+                        self.message = why.into();
+                        self.pasted.clear();
+                    }
+                },
+                _ => {}
             }
             return None;
         }
@@ -401,6 +445,49 @@ mod tests {
         assert_eq!(a.key(Key::Char('o')), Some(Action::Options("b".into())));
         assert_eq!(a.key(Key::Char('x')), Some(Action::Delete("b".into())));
         assert_eq!(App::new(Vec::new()).key(Key::Char('x')), None);
+    }
+
+    const START: &str = "https://accounts.voxelport.in/api/auth/discord/start?app=1&challenge=abc&port=44709";
+
+    fn signing_in() -> App {
+        let mut a = app();
+        a.sign_in_url = Some(START.into());
+        a
+    }
+
+    #[test]
+    fn the_address_the_browser_ended_on_can_be_pasted_in() {
+        let mut a = signing_in();
+        typed(&mut a, "\"http://127.0.0.1:44709/?code=Ab-c_1\" ");
+        assert_eq!(a.key(Key::Enter), Some(Action::PasteSignIn { port: 44709, path: "/?code=Ab-c_1".into() }));
+        assert!(a.sign_in_url.is_some(), "the box stays until the sign-in finishes");
+        assert_eq!(a.pasted, "");
+    }
+
+    #[test]
+    fn only_this_sign_ins_own_address_is_accepted() {
+        for (pasted, why) in [
+            ("http://127.0.0.1:1234/?code=x", "older"),
+            ("http://example.com:44709/?code=x", "127.0.0.1"),
+            ("http://127.0.0.1:44709/admin", "code"),
+            ("http://127.0.0.1:44709/?code=x HTTP/1.1", "code"),
+            (START, "127.0.0.1"),
+        ] {
+            let mut a = signing_in();
+            typed(&mut a, pasted);
+            assert_eq!(a.key(Key::Enter), None, "{pasted}");
+            assert!(a.message.contains(why), "{pasted}: {}", a.message);
+        }
+    }
+
+    #[test]
+    fn backspace_edits_the_pasted_text_and_esc_forgets_it() {
+        let mut a = signing_in();
+        typed(&mut a, "abc");
+        a.key(Key::Backspace);
+        assert_eq!(a.pasted, "ab");
+        a.key(Key::Esc);
+        assert!(a.pasted.is_empty() && a.sign_in_url.is_none());
     }
 
     #[test]

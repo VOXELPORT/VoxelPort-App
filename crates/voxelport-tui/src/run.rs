@@ -50,6 +50,7 @@ enum Note {
     SignInUrl(String),
     SignedIn(Result<(), String>),
     Checked,
+    Pasted(Result<(), String>),
     Route(u64, Route),
     /// A line about something being prepared, for the console.
     Preparing(String),
@@ -216,6 +217,12 @@ pub async fn run(data: PathBuf, mut app: App) -> Result<(), String> {
                     };
                 }
                 Note::Checked => account_state(&online, &mut app),
+                Note::Pasted(result) => {
+                    app.message = match result {
+                        Ok(()) => "Got it. Finishing the sign-in…".into(),
+                        Err(e) => e,
+                    };
+                }
                 Note::Preparing(line) => app.log(format!("[VoxelPort] {line}")),
                 Note::Launch(attempt, ready) => {
                     if attempt == starting && app.running.is_some() {
@@ -482,6 +489,12 @@ pub async fn run(data: PathBuf, mut app: App) -> Result<(), String> {
                         });
                     }
                     Some(Action::CancelSignIn) => online.account.cancel_sign_in(),
+                    Some(Action::PasteSignIn { port, path }) => {
+                        let tx = notes_tx.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let _ = tx.send(Note::Pasted(online::deliver(port, &path)));
+                        });
+                    }
                     None => {}
                 }
             }

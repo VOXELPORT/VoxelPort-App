@@ -18,6 +18,9 @@ VoxelPort as a full-screen terminal app. Development preview, not released.
 | x | delete the selected server (files go to the `trash` folder in the data folder) |
 | q, Ctrl+C | quit, once the server is stopped |
 
+Signing in on a server with no screen: press d, open the shown address on any device, approve, then copy the
+`http://127.0.0.1…` address the browser ends on into the box in the app and press Enter.
+
 It keeps its own data (`%APPDATA%\voxelport-tui` or `~/.local/share/voxelport-tui`); `--data <folder>` overrides.
 
 ## Linux

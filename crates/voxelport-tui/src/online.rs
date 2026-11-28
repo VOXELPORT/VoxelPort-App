@@ -1,6 +1,7 @@
 //! The online side: this install's identity, the Discord account, and the public tunnel. The rules and the protocol are
 //! the same code the window app uses (`voxelport-core`).
 
+use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -77,6 +78,53 @@ fn open_browser(url: &str) {
             .stderr(std::process::Stdio::null())
             .spawn();
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pasted_address_reaches_the_waiting_sign_in() {
+        let data = tempfile::tempdir().unwrap();
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let (tx, rx) = std::sync::mpsc::channel::<String>();
+            // An accounts service that is not there: the code must still arrive, and then the exchange fails.
+            let account = AppAccount::new(AccountOptions {
+                base_url: "http://127.0.0.1:9".into(),
+                user_data_dir: data.path().to_path_buf(),
+                secrets: Arc::new(voxelport_core::identity::NoSecretBox),
+                open_external: Arc::new(move |url: &str| tx.send(url.to_string()).is_ok()),
+                device_token: "vp_test".into(),
+                now: system_clock(),
+                sign_in_timeout: Duration::from_secs(20),
+            });
+            let waiting = account.clone();
+            let flow = tokio::spawn(async move { waiting.sign_in().await });
+            let url = tokio::task::spawn_blocking(move || rx.recv_timeout(Duration::from_secs(10)).unwrap()).await.unwrap();
+            let port: u16 = url.rsplit_once("port=").unwrap().1.parse().unwrap();
+            let path = format!("/?code={}", "a".repeat(43));
+            tokio::task::spawn_blocking(move || deliver(port, &path)).await.unwrap().unwrap();
+            let result = tokio::time::timeout(Duration::from_secs(20), flow).await.unwrap().unwrap();
+            assert_eq!(result["ok"], false);
+            assert_ne!(result["error"], "timeout", "{result}");
+        });
+    }
+}
+
+/// Opens the pasted sign-in address here, on the machine that is waiting for it. Blocking.
+pub fn deliver(port: u16, path: &str) -> Result<(), String> {
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let fail = |_: std::io::Error| "The sign-in is no longer waiting. Press esc, then d, and use the new link.".to_string();
+    let mut stream = std::net::TcpStream::connect_timeout(&address, Duration::from_secs(5)).map_err(fail)?;
+    stream.set_read_timeout(Some(Duration::from_secs(10))).map_err(fail)?;
+    stream.write_all(format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n").as_bytes()).map_err(fail)?;
+    let mut reply = [0u8; 12];
+    stream.read_exact(&mut reply).map_err(fail)?;
+    if !reply.ends_with(b"200") {
+        return Err("The sign-in did not accept that address.".into());
+    }
+    Ok(())
 }
 
 /// The relay to use: the fastest region, or the one that owns the person's custom address (it only exists there).

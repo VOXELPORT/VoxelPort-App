@@ -78,12 +78,34 @@ pub fn draw(f: &mut Frame, app: &App) {
     }
 
     if let Some(url) = &app.sign_in_url {
-        let area = f.area();
-        let [_, middle, _] = Layout::vertical([Constraint::Percentage(15), Constraint::Percentage(70), Constraint::Percentage(15)]).areas(area);
-        let text = format!("Continue with Discord in the browser on this computer. If it did not open, copy this address into it:\n\n{url}\n\nWaiting. Press esc to cancel.");
-        f.render_widget(Clear, middle);
-        f.render_widget(Paragraph::new(text).wrap(Wrap { trim: false }).block(Block::bordered().title(" Sign in ")), middle);
+        draw_sign_in(f, url, &app.pasted, &app.message);
     }
+}
+
+/// Covers the whole screen with no side borders, so the address can be copied cleanly.
+fn draw_sign_in(f: &mut Frame, url: &str, pasted: &str, message: &str) {
+    let area = f.area();
+    f.render_widget(Clear, area);
+    let [about, link, how, entry, note] = Layout::vertical([
+        Constraint::Length(2),
+        Constraint::Length((url.len() as u16).div_ceil(area.width.max(1)) + 1),
+        Constraint::Min(4),
+        Constraint::Length(3),
+        Constraint::Length(2),
+    ])
+    .areas(area);
+    f.render_widget(Paragraph::new("Sign in: open this address in a browser, on this computer or any other:"), about);
+    f.render_widget(Paragraph::new(url).wrap(Wrap { trim: false }), link);
+    f.render_widget(
+        Paragraph::new("On this computer it finishes by itself.\n\nOn another device (a server with no screen): after you approve, the browser shows a page that cannot load, at an address starting http://127.0.0.1 - copy that whole address, paste it below and press Enter.")
+            .wrap(Wrap { trim: false }),
+        how,
+    );
+    // The end of a long paste stays visible.
+    let room = entry.width.saturating_sub(5) as usize;
+    let tail: String = pasted.chars().skip(pasted.chars().count().saturating_sub(room)).collect();
+    f.render_widget(Paragraph::new(format!("> {tail}")).block(Block::bordered().title(" paste the address here (enter sends, esc cancels) ")), entry);
+    f.render_widget(Paragraph::new(message).style(Style::new().fg(Color::Yellow)).wrap(Wrap { trim: true }), note);
 }
 
 fn draw_menu(f: &mut Frame, menu: &Menu) {
@@ -170,7 +192,20 @@ mod tests {
         app.bedrock = Some("play.voxelport.in  port 26002".into());
         assert!(screen(&app).contains("port 26002") && screen(&app).contains(":26001"));
         app.sign_in_url = Some(format!("https://accounts.example.test/start?x={}END", "a".repeat(120)));
-        assert!(screen(&app).contains("END"), "a long address wraps, so it can be copied");
+        assert!(screen(&app).lines().collect::<String>().contains("END"), "a long address wraps, so it can be copied");
+    }
+
+    #[test]
+    fn the_sign_in_screen_explains_the_screenless_way_and_shows_what_was_pasted() {
+        let mut app = App::new(Vec::new());
+        app.sign_in_url = Some("https://accounts.example.test/start?port=1".into());
+        app.pasted = format!("http://127.0.0.1:1/?code={}TAIL", "z".repeat(90));
+        app.message = "That link is from an older attempt.".into();
+        let s = screen(&app);
+        for part in ["another device", "paste", "TAIL", "older attempt"] {
+            assert!(s.contains(part), "missing {part:?} in:\n{s}");
+        }
+        assert!(s.lines().any(|l| l.starts_with("https://accounts.example.test")), "no border beside the address, so it copies cleanly:\n{s}");
     }
 
     #[test]
