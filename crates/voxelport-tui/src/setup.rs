@@ -126,15 +126,22 @@ pub async fn prepare(data: &Path, id: &str, token: &str, say: impl Fn(String) + 
         say(format!("This server needs Java {major}. Downloading it…"));
         tokio::task::spawn_blocking(move || {
             let shown = AtomicU64::new(u64::MAX);
-            java::install_java(&owned, major, &Source::adoptium(), &|p| {
+            let progress = |p| {
                 if let Progress::Download { received, total } = p {
-                    let tenth = u64::from(received) * 10 / u64::from(total).max(1);
+                    let tenth = received * 10 / total.max(1);
                     if shown.swap(tenth, Ordering::Relaxed) != tenth {
                         say(format!("Java {major}: {}0%", tenth.min(10)));
                     }
                 }
-            })
-            .map(|_| ())
+            };
+            // A stalled connection is common enough that one failure should not stop the server from starting.
+            let mut result = java::install_java(&owned, major, &Source::adoptium(), &progress);
+            for _ in 0..2 {
+                let Err(why) = &result else { break };
+                say(format!("The download failed, trying again. ({})", why.rsplit(": ").next().unwrap_or("network error")));
+                result = java::install_java(&owned, major, &Source::adoptium(), &progress);
+            }
+            result.map(|_| ())
         })
         .await
         .map_err(|e| e.to_string())??;

@@ -2,6 +2,9 @@
 //! real one never does). Covers the happy path and every way the download or the archive can be wrong or hostile.
 //! These behaviours are new tests: the Electron suite only covered the lookup helpers.
 
+// Zip archives and java.exe: the Windows path. The Linux unpacking is tested in java.rs.
+#![cfg(windows)]
+
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};

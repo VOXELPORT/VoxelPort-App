@@ -147,8 +147,15 @@ fn delete(ctx: &Ctx, files: bool) -> Result<String, String> {
         let safe: String = name.chars().map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' }).collect();
         let trash = ctx.data.join("trash");
         std::fs::create_dir_all(&trash).map_err(|e| e.to_string())?;
-        let to = trash.join(format!("{}-{safe}", now_ms()));
-        std::fs::rename(&dir, &to).map_err(|e| format!("Could not move the folder to the trash ({e}). Nothing was removed."))?;
+        let folder = format!("{}-{safe}", now_ms());
+        let mut to = trash.join(&folder);
+        if std::fs::rename(&dir, &to).is_err() {
+            // A folder cannot be moved to another drive in one step: keep a trash folder next to the server instead.
+            let beside = dir.parent().ok_or("This folder cannot be moved. Nothing was removed.")?.join("voxelport-trash");
+            std::fs::create_dir_all(&beside).map_err(|e| e.to_string())?;
+            to = beside.join(&folder);
+            std::fs::rename(&dir, &to).map_err(|e| format!("Could not move the folder to the trash ({e}). Nothing was removed."))?;
+        }
         said = format!("{name} deleted. Its files are in {}", to.display());
     }
     profiles::delete(&ctx.data, &ctx.id);
@@ -631,8 +638,17 @@ mod tests {
         let out = type_in(&mut m, &f.ctx, "delete");
         assert!(matches!(out, Outcome::Do(Effect::Deleted(_))), "{out:?} {}", m.note);
         assert!(!f.server.path().join("server.jar").exists());
-        let moved = std::fs::read_dir(f.ctx.data.join("trash")).unwrap().next().unwrap().unwrap().path();
-        assert!(moved.join("server.jar").is_file(), "the files can be put back");
+        // In the data folder, or beside the server when that is on another drive.
+        let beside = f.server.path().parent().unwrap().join("voxelport-trash");
+        let moved = [f.ctx.data.join("trash"), beside.clone()]
+            .iter()
+            .filter_map(|t| std::fs::read_dir(t).ok())
+            .flatten()
+            .map(|e| e.unwrap().path())
+            .find(|p| p.join("server.jar").is_file())
+            .expect("the files can be put back");
+        std::fs::remove_dir_all(moved).unwrap();
+        let _ = std::fs::remove_dir(beside);
     }
 
     #[test]

@@ -20,6 +20,10 @@ VoxelPort as a full-screen terminal app. Development preview, not released.
 
 It keeps its own data (`%APPDATA%\voxelport-tui` or `~/.local/share/voxelport-tui`); `--data <folder>` overrides.
 
+## Linux
+Build: `cargo build --release -p voxelport-tui --target x86_64-unknown-linux-musl` (needs `musl-tools`). Java is downloaded
+when needed.
+
 ## Not tried yet
 - Any interactive session in a real terminal (the screen is tested by drawing into memory).
 - Linux, including building there.

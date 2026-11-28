@@ -216,6 +216,7 @@ fn platform(source: &Source) -> Result<(String, String), String> {
     }
     let os = match std::env::consts::OS {
         "windows" => "windows",
+        "linux" => "linux",
         other => return Err(format!("Automatic Java install isn't available for {other} in this build.")),
     };
     let arch = match std::env::consts::ARCH {
@@ -244,7 +245,7 @@ struct Package {
 fn resolve_package(source: &Source, major: u32) -> Result<Package, String> {
     let (os, arch) = platform(source)?;
     let ext = if os == "windows" { ".zip" } else { ".tar.gz" };
-    if ext != ".zip" {
+    if ext != ".zip" && !cfg!(unix) {
         return Err(format!("Automatic Java install isn't available for {os} in this build."));
     }
     for image_type in ["jre", "jdk"] {
@@ -303,6 +304,47 @@ pub fn extract_zip(archive: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The same rules as [`extract_zip`] for the Linux archive. Links are left out (a Temurin archive only uses them for
+/// licence texts), so nothing in it can point outside `dest`. The programs keep their executable bit.
+#[cfg(unix)]
+pub fn extract_tar_gz(archive: &Path, dest: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let fail = |e: std::io::Error| format!("Could not unpack Java: {e}");
+    let file = fs::File::open(archive).map_err(fail)?;
+    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(file));
+    let mut written: u64 = 0;
+    for (count, entry) in tar.entries().map_err(fail)?.enumerate() {
+        if count >= MAX_ENTRIES {
+            return Err("Could not unpack Java: the archive has too many entries.".into());
+        }
+        let mut entry = entry.map_err(fail)?;
+        let rel = entry.path().map_err(fail)?.into_owned();
+        if !rel.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir)) {
+            return Err(format!("Could not unpack Java: unsafe path in the archive ({}).", rel.display()));
+        }
+        let out = dest.join(&rel);
+        let kind = entry.header().entry_type();
+        if kind.is_dir() {
+            fs::create_dir_all(&out).map_err(fail)?;
+            continue;
+        }
+        if !kind.is_file() {
+            continue;
+        }
+        if let Some(parent) = out.parent() {
+            fs::create_dir_all(parent).map_err(fail)?;
+        }
+        let mode = entry.header().mode().map_err(fail)?;
+        let mut file = fs::File::create(&out).map_err(fail)?;
+        written += std::io::copy(&mut (&mut entry).take(MAX_UNPACKED_BYTES - written + 1), &mut file).map_err(fail)?;
+        if written > MAX_UNPACKED_BYTES {
+            return Err("Could not unpack Java: the archive is far larger than a Java runtime.".into());
+        }
+        file.set_permissions(fs::Permissions::from_mode(if mode & 0o111 != 0 { 0o755 } else { 0o644 })).map_err(fail)?;
+    }
+    Ok(())
+}
+
 /// Removes the folder when dropped, so a failed install leaves nothing behind.
 struct Scratch(PathBuf);
 impl Drop for Scratch {
@@ -340,6 +382,15 @@ pub fn install_java(user_data_dir: &Path, major: u32, source: &Source, on_progre
     on_progress(Progress::Extract);
     let unpacked = work.join("unpacked");
     fs::create_dir(&unpacked).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    let is_tar = pkg.name.ends_with(".tar.gz");
+    #[cfg(unix)]
+    if is_tar {
+        extract_tar_gz(&archive, &unpacked)?;
+    } else {
+        extract_zip(&archive, &unpacked)?;
+    }
+    #[cfg(not(unix))]
     extract_zip(&archive, &unpacked)?;
 
     // Archives hold a single top-level folder (e.g. jdk-21.0.4+7-jre).
@@ -488,6 +539,52 @@ mod tests {
         assert!(f.check_url("https://github.com/adoptium/x.zip").is_ok());
         for bad in ["http://github.com/x", "https://evil.example/x", "https://github.com.evil.example/x", "https://api.adoptium.net.evil.example/", "ftp://github.com/x", "not a url", "file:///C:/x"] {
             assert!(f.check_url(bad).is_err(), "{bad}");
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tar_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn archive(dir: &Path, entries: &[(&str, &[u8], u32)]) -> PathBuf {
+        let path = dir.join("jre.tar.gz");
+        let gz = flate2::write::GzEncoder::new(fs::File::create(&path).unwrap(), flate2::Compression::fast());
+        let mut tar = tar::Builder::new(gz);
+        for (name, data, mode) in entries {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(data.len() as u64);
+            header.set_mode(*mode);
+            // Written straight into the header: the builder itself refuses the hostile names a test needs.
+            header.as_mut_bytes()[..name.len()].copy_from_slice(name.as_bytes());
+            header.set_cksum();
+            tar.append(&header, *data).unwrap();
+        }
+        tar.into_inner().unwrap().finish().unwrap();
+        path
+    }
+
+    #[test]
+    fn a_runtime_unpacks_with_its_program_executable() {
+        let dir = tempfile::tempdir().unwrap();
+        let from = archive(dir.path(), &[("jdk-25/bin/java", b"#!/bin/sh", 0o755), ("jdk-25/release", b"x", 0o644)]);
+        let to = dir.path().join("out");
+        fs::create_dir(&to).unwrap();
+        extract_tar_gz(&from, &to).unwrap();
+        let java = java_executable_in(&to.join("jdk-25")).expect("java is found");
+        assert_eq!(fs::metadata(java).unwrap().permissions().mode() & 0o111, 0o111);
+    }
+
+    #[test]
+    fn entries_that_escape_the_folder_are_refused() {
+        for name in ["../evil", "jdk/../../evil", "/abs-evil"] {
+            let dir = tempfile::tempdir().unwrap();
+            let from = archive(dir.path(), &[(name, b"pwned", 0o644)]);
+            let to = dir.path().join("out");
+            fs::create_dir(&to).unwrap();
+            assert!(extract_tar_gz(&from, &to).unwrap_err().contains("unsafe path"), "{name}");
+            assert!(!dir.path().join("evil").exists(), "{name}");
         }
     }
 }
