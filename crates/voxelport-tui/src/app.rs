@@ -20,6 +20,7 @@ pub enum Key {
     Enter,
     Esc,
     Backspace,
+    Tab,
     Char(char),
 }
 
@@ -59,11 +60,13 @@ pub struct App {
     pub sign_in_url: Option<String>,
     /// Some while a new server is being set up.
     pub wizard: Option<Wizard>,
+    /// s was pressed once on a running server; a second s stops it.
+    stop_asked: bool,
 }
 
 impl App {
     pub fn new(servers: Vec<Server>) -> Self {
-        Self { servers, selected: 0, running: None, status: "stopped".into(), players: 0, console: VecDeque::new(), input: None, message: String::new(), allowed: false, account: String::new(), public: None, sign_in_url: None, wizard: None }
+        Self { servers, selected: 0, running: None, status: "stopped".into(), players: 0, console: VecDeque::new(), input: None, message: String::new(), allowed: false, account: String::new(), public: None, sign_in_url: None, wizard: None, stop_asked: false }
     }
 
     /// Control characters are dropped, so nothing a server (or a player in chat) prints can drive the terminal.
@@ -86,6 +89,8 @@ impl App {
 
     pub fn key(&mut self, key: Key) -> Option<Action> {
         self.message.clear();
+        // Only the very next key can confirm a stop.
+        let confirming = std::mem::take(&mut self.stop_asked);
         if self.sign_in_url.is_some() {
             if key == Key::Esc {
                 self.sign_in_url = None;
@@ -106,12 +111,18 @@ impl App {
         }
         if let Some(input) = &mut self.input {
             match key {
-                Key::Esc => self.input = None,
+                Key::Esc | Key::Tab => self.input = None,
                 Key::Backspace => {
                     input.pop();
                 }
                 Key::Char(c) => input.push(c),
-                Key::Enter if !input.trim().is_empty() => return Some(Action::Command(std::mem::take(input))),
+                Key::Enter => {
+                    let line = std::mem::take(input);
+                    let command = line.trim().trim_start_matches('/');
+                    if !command.is_empty() {
+                        return Some(Action::Command(command.to_string()));
+                    }
+                }
                 _ => {}
             }
             return None;
@@ -119,13 +130,16 @@ impl App {
         match key {
             Key::Up => self.selected = self.selected.saturating_sub(1),
             Key::Down => self.selected = (self.selected + 1).min(self.servers.len().saturating_sub(1)),
-            Key::Char('s') => {
-                return match &self.running {
-                    Some(_) => Some(Action::Stop),
-                    None => self.servers.get(self.selected).map(|s| Action::Start(s.id.clone())),
+            Key::Char('s') if self.running.is_some() => {
+                if confirming {
+                    return Some(Action::Stop);
                 }
+                self.stop_asked = true;
+                self.message = "Press s again to stop the server. To type a command, press Enter.".into();
             }
-            Key::Enter if self.running.is_some() => self.input = Some(String::new()),
+            Key::Char('s') => return self.servers.get(self.selected).map(|s| Action::Start(s.id.clone())),
+            Key::Enter | Key::Tab | Key::Char('/') if self.running.is_some() => self.input = Some(String::new()),
+            Key::Enter | Key::Tab | Key::Char('/') => self.message = "Start the server first (press s), then you can type commands.".into(),
             // Going private is always allowed, whatever happened to the membership.
             Key::Char('p') if self.public.is_some() => return Some(Action::GoPrivate),
             Key::Char('p') if self.running.is_none() => self.message = "Start the server first (press s), then make it public.".into(),
@@ -139,6 +153,7 @@ impl App {
                 }
                 self.message = "Stop the server first (press s), then quit.".into();
             }
+            Key::Char(_) if self.running.is_some() => self.message = "To type a command, press Enter first.".into(),
             _ => {}
         }
         None
@@ -179,11 +194,54 @@ mod tests {
     }
 
     #[test]
-    fn s_stops_the_running_server_even_if_another_is_selected() {
+    fn s_stops_the_running_server_only_when_pressed_twice() {
         let mut a = app();
         a.running = Some("a".into());
         a.key(Key::Down);
+        assert_eq!(a.key(Key::Char('s')), None);
+        assert!(a.message.contains("s again"), "{}", a.message);
         assert_eq!(a.key(Key::Char('s')), Some(Action::Stop));
+    }
+
+    #[test]
+    fn any_other_key_calls_off_the_stop() {
+        let mut a = app();
+        a.running = Some("a".into());
+        a.key(Key::Char('s'));
+        a.key(Key::Char('a'));
+        assert_eq!(a.key(Key::Char('s')), None, "asks again");
+    }
+
+    #[test]
+    fn tab_and_slash_open_the_command_line_and_tab_leaves_it() {
+        for open in [Key::Enter, Key::Tab, Key::Char('/')] {
+            let mut a = app();
+            a.running = Some("a".into());
+            a.key(open);
+            assert_eq!(a.input.as_deref(), Some(""), "{open:?}");
+            a.key(Key::Tab);
+            assert!(a.input.is_none());
+        }
+    }
+
+    #[test]
+    fn a_leading_slash_is_dropped_as_the_server_console_does_not_want_it() {
+        let mut a = app();
+        a.running = Some("a".into());
+        a.key(Key::Enter);
+        typed(&mut a, "/op Alex");
+        assert_eq!(a.key(Key::Enter), Some(Action::Command("op Alex".into())));
+    }
+
+    #[test]
+    fn keys_that_do_nothing_say_how_to_type_a_command() {
+        let mut a = app();
+        a.running = Some("a".into());
+        a.key(Key::Char('w'));
+        assert!(a.message.contains("Enter"), "{}", a.message);
+        a.running = None;
+        a.key(Key::Enter);
+        assert!(a.message.contains("Start the server"), "{}", a.message);
     }
 
     #[test]

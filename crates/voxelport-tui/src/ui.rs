@@ -44,16 +44,25 @@ pub fn draw(f: &mut Frame, app: &App) {
     f.render_widget(Paragraph::new(lines).block(Block::bordered().title(" Console ")), console);
 
     let text = app.input.as_deref().unwrap_or_default();
+    let (box_title, border) = match (&app.input, &app.running) {
+        (Some(_), _) => (" Command: typing ", Style::new().fg(Color::Green)),
+        (None, Some(_)) => (" Command ", Style::new()),
+        (None, None) => (" Command ", Style::new().fg(Color::DarkGray)),
+    };
     // The end of a long command stays visible.
     let room = command.width.saturating_sub(5) as usize;
     let tail: String = text.chars().skip(text.chars().count().saturating_sub(room)).collect();
-    let style = if app.input.is_some() { Style::new() } else { Style::new().fg(Color::DarkGray) };
-    f.render_widget(Paragraph::new(format!("> {tail}")).block(Block::bordered().title(" Command ")).style(style), command);
+    let prompt = match (&app.input, &app.running) {
+        (Some(_), _) => Line::raw(format!("> {tail}")),
+        (None, Some(_)) => Line::styled("Press Enter to type a command", Style::new().fg(Color::Yellow)),
+        (None, None) => Line::styled("Start the server to type commands", Style::new().fg(Color::DarkGray)),
+    };
+    f.render_widget(Paragraph::new(prompt).block(Block::bordered().title(box_title).border_style(border)), command);
     if app.input.is_some() {
         f.set_cursor_position(Position::new(command.x + 3 + tail.chars().count() as u16, command.y + 1));
     }
 
-    let keys = if app.input.is_some() { "enter send   esc back to the list" } else { "↑↓ choose  s start/stop  n new  enter command  p public  d Discord  q quit" };
+    let keys = if app.input.is_some() { "enter send   tab or esc back to the menu keys" } else { "↑↓ choose  s start/stop  n new  enter command  p public  d Discord  q quit" };
     f.render_widget(Paragraph::new(vec![Line::styled(app.message.as_str(), Style::new().fg(Color::Yellow)), Line::raw(keys)]), footer);
 
     if let Some(wizard) = &app.wizard {
@@ -127,6 +136,14 @@ mod tests {
         assert!(screen(&app).contains("play.voxelport.in:26001"));
         app.sign_in_url = Some(format!("https://accounts.example.test/start?x={}END", "a".repeat(120)));
         assert!(screen(&app).contains("END"), "a long address wraps, so it can be copied");
+    }
+
+    #[test]
+    fn the_command_box_says_how_to_start_typing() {
+        let mut app = App::new(vec![Server { id: "a".into(), name: "s".into(), kind: "paper".into() }]);
+        assert!(screen(&app).contains("Start the server to type commands"));
+        app.running = Some("a".into());
+        assert!(screen(&app).contains("Press Enter to type a command"));
     }
 
     #[test]

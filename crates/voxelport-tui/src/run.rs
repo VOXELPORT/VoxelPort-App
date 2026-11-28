@@ -29,6 +29,7 @@ fn key_of(code: KeyCode) -> Option<Key> {
         KeyCode::Enter => Key::Enter,
         KeyCode::Esc => Key::Esc,
         KeyCode::Backspace => Key::Backspace,
+        KeyCode::Tab => Key::Tab,
         KeyCode::Char(c) => Key::Char(c),
         _ => return None,
     })

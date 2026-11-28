@@ -8,9 +8,9 @@ VoxelPort as a full-screen terminal app. Development preview, not released.
 | Key | Does |
 |---|---|
 | ↑ ↓ | choose a server |
-| s | start or stop |
+| s | start; on a running server, press twice to stop |
 | n | new server (type, version, name, EULA) |
-| enter | type a console command (esc to leave) |
+| enter, tab or / | type a console command (tab or esc to leave) |
 | p | make public, or private again |
 | d | continue with Discord (needed to make a server public) |
 | q, Ctrl+C | quit, once the server is stopped |
