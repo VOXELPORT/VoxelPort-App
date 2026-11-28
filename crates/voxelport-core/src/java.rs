@@ -357,6 +357,29 @@ pub fn install_java(user_data_dir: &Path, major: u32, source: &Source, on_progre
     Ok(Installed { major, java_path })
 }
 
+/// The Java to use for a Minecraft version: Java that VoxelPort installed itself (if one is new enough), else `java` on the PATH.
+pub struct Resolved {
+    pub check: JavaCheck,
+    pub required: u32,
+    pub satisfied: bool,
+    /// None means `java` from the PATH.
+    pub java_path: Option<PathBuf>,
+    pub managed: bool,
+}
+
+pub async fn resolve(data_dir: &Path, mc_version: Option<&str>, min_major: u32) -> Resolved {
+    let required = required_java_major(mc_version.filter(|v| !v.is_empty()).unwrap_or("1.20.5")).max(min_major);
+    if let Some(managed) = find_managed_java(data_dir, required) {
+        let check = check_java(&managed.java_path.to_string_lossy()).await;
+        if check.found && check.major.map(|m| m >= required).unwrap_or(false) {
+            return Resolved { check, required, satisfied: true, java_path: Some(managed.java_path), managed: true };
+        }
+    }
+    let check = check_java("java").await;
+    let satisfied = check.found && check.major.map(|m| m >= required).unwrap_or(false);
+    Resolved { check, required, satisfied, java_path: None, managed: false }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

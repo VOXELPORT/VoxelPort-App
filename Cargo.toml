@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/voxelport-core", "src-tauri"]
+members = ["crates/voxelport-core", "crates/voxelport-tui", "src-tauri"]
 resolver = "2"
 
 # Size and startup first: the point of the migration is a light app.

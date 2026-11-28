@@ -42,7 +42,7 @@ async fn dispatch(state: &AppState, channel: &str, args: Value) -> Result<Value,
                 "dataDir": state.data_dir.to_string_lossy(),
             }))
         }
-        "java:check" => Ok(javasetup::resolve(state, str_arg(&args, "version"), 0).await.to_json()),
+        "java:check" => Ok(javasetup::to_json(&javasetup::resolve(state, str_arg(&args, "version"), 0).await)),
         "java:install" => Ok(javasetup::install_for_screens(state, str_arg(&args, "version")).await),
         "java:openDownloadPage" => {
             secrets::open_url("https://adoptium.net/temurin/releases/");

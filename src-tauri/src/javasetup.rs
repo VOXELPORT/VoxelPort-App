@@ -1,44 +1,21 @@
 //! The shell's side of Java: pick the Java a server will run on, install one when none is new enough, and report
 //! progress to the screens and the server console. The rules and the download live in `voxelport-core::java`.
 
-use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 use serde_json::{json, Value};
 use tauri::Emitter;
-use voxelport_core::java::{check_java, find_managed_java, install_java, list_managed_java, required_java_major, JavaCheck, Progress, Source};
+use voxelport_core::java::{check_java, install_java, list_managed_java, required_java_major, Progress, Resolved, Source};
 
 use crate::AppState;
 
-/// The Java to use for a Minecraft version: Java that VoxelPort installed itself (if one is new enough), else `java`
-/// on the PATH.
-pub struct Resolved {
-    pub check: JavaCheck,
-    pub required: u32,
-    pub satisfied: bool,
-    /// None means `java` from the PATH.
-    pub java_path: Option<PathBuf>,
-    pub managed: bool,
-}
-
-impl Resolved {
-    /// What `java:check` tells the screens. The path stays in Rust.
-    pub fn to_json(&self) -> Value {
-        json!({ "found": self.check.found, "major": self.check.major, "raw": self.check.raw, "required": self.required, "satisfied": self.satisfied, "managed": self.managed })
-    }
+/// What `java:check` tells the screens. The path stays in Rust.
+pub fn to_json(r: &Resolved) -> Value {
+    json!({ "found": r.check.found, "major": r.check.major, "raw": r.check.raw, "required": r.required, "satisfied": r.satisfied, "managed": r.managed })
 }
 
 pub async fn resolve(state: &AppState, mc_version: Option<&str>, min_major: u32) -> Resolved {
-    let required = required_java_major(mc_version.filter(|v| !v.is_empty()).unwrap_or("1.20.5")).max(min_major);
-    if let Some(managed) = find_managed_java(&state.data_dir, required) {
-        let check = check_java(&managed.java_path.to_string_lossy()).await;
-        if check.found && check.major.map(|m| m >= required).unwrap_or(false) {
-            return Resolved { check, required, satisfied: true, java_path: Some(managed.java_path), managed: true };
-        }
-    }
-    let check = check_java("java").await;
-    let satisfied = check.found && check.major.map(|m| m >= required).unwrap_or(false);
-    Resolved { check, required, satisfied, java_path: None, managed: false }
+    voxelport_core::java::resolve(&state.data_dir, mc_version, min_major).await
 }
 
 /// What the About/Settings screens show: the Java servers will run on.
