@@ -123,7 +123,7 @@ fn draw_menu(f: &mut Frame, menu: &Menu) {
     let block = Block::bordered().title(format!(" {} ", menu.title)).title_bottom(" enter choose · esc back ");
     let inner = block.inner(area);
     f.render_widget(block, area);
-    let [body, note] = Layout::vertical([Constraint::Min(1), Constraint::Length(2)]).areas(inner);
+    let [body, note] = Layout::vertical([Constraint::Min(1), Constraint::Length(4)]).areas(inner);
     match &menu.input {
         Some(input) => f.render_widget(Paragraph::new(format!("> {input}_")).wrap(Wrap { trim: false }), body),
         None => {

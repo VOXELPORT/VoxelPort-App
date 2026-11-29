@@ -200,6 +200,16 @@ impl Invites {
     }
 }
 
+/// What to tell the person after switching web control on, given what the service answered when asked about this server.
+pub fn after_turning_on(check: &Result<Vec<(i64, String)>, String>) -> String {
+    match check {
+        // The website has its own switch, needed even by the owner.
+        Ok(_) => "On. Now open web.voxelport.in, and on this server's card tick \"Let friends control this server\".".into(),
+        Err(e) if e.contains("not on your account") => "This computer is not linked to your account, usually because it already has 10 devices. At accounts.voxelport.in/dashboard.html press Unlink on an old one, then press d here to sign in again.".into(),
+        Err(e) => format!("On, but: {e}"),
+    }
+}
+
 fn describe(invite: &Value) -> String {
     let label: String = invite["label"].as_str().unwrap_or("link").chars().filter(|c| !c.is_control()).take(30).collect();
     let uses = invite["uses"].as_i64().unwrap_or(0);
@@ -220,6 +230,15 @@ mod tests {
         assert!(std::fs::read_to_string(data.path().join("preferences.json")).unwrap().contains("\"region\":\"eu\""));
         save(data.path(), true, None).unwrap();
         assert_eq!(saved(data.path()).0, false, "on needs a server");
+    }
+
+    #[test]
+    fn turning_it_on_says_what_to_do_next() {
+        let linked = after_turning_on(&Ok(Vec::new()));
+        assert!(linked.contains("Let friends control this server"), "{linked}");
+        let full = after_turning_on(&Err("This server is not on your account.".into()));
+        assert!(full.contains("Unlink") && full.contains("press d"), "{full}");
+        assert_eq!(after_turning_on(&Err("The accounts service could not be reached.".into())), "On, but: The accounts service could not be reached.");
     }
 
     #[test]

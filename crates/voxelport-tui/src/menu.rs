@@ -392,7 +392,7 @@ impl Menu {
                     rows.push(("Make an invite link for a friend (7 days)".into(), Item::Do(Effect::WebInvite)));
                     rows.push(("Invite links".into(), Item::Do(Effect::WebInvites)));
                     rows.push(("Turn off".into(), Item::Do(Effect::WebSet(false))));
-                    rows.push(info("Your own panel: web.voxelport.in (sign in with the same Discord)"));
+                    rows.push(info("Panel: web.voxelport.in - tick \"Let friends control this server\" there"));
                 }
                 "Web control (Supporter+): start, stop, restart, kick".into()
             }

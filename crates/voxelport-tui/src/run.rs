@@ -64,6 +64,7 @@ enum Note {
     Found(String, Effect, Result<Vec<crate::menu::Hit>, String>),
     InviteLink(String, Effect, Result<String, String>),
     InviteList(String, Effect, Result<Vec<(i64, String)>, String>),
+    WebChecked(String, String),
 }
 
 fn web_state(data: &Path, id: &str, online: &Online, web: &Web) -> WebState {
@@ -349,6 +350,13 @@ pub async fn run(data: PathBuf, mut app: App) -> Result<(), String> {
                         }
                     }
                 },
+                Note::WebChecked(id, said) => {
+                    let ctx = context(&data, &id, &app, &server, web_state(&data, &id, &online, &web));
+                    match app.menu.as_mut().filter(|_| menu_for == id) {
+                        Some(menu) => menu.finished(&Effect::WebSet(true), said, &ctx),
+                        None => app.message = said,
+                    }
+                }
                 Note::InviteList(id, effect, result) => {
                     let ctx = context(&data, &id, &app, &server, web_state(&data, &id, &online, &web));
                     if let Some(menu) = app.menu.as_mut().filter(|_| menu_for == id) {
@@ -446,7 +454,7 @@ pub async fn run(data: PathBuf, mut app: App) -> Result<(), String> {
                             }
                             Effect::WebSet(on) => {
                                 let said = match web::save(&data, on, Some(&menu_for)) {
-                                    Ok(()) if on => "On. Open web.voxelport.in and sign in with the same Discord.".to_string(),
+                                    Ok(()) if on => "Checking with the accounts service…".to_string(),
                                     Ok(()) => "Off.".to_string(),
                                     Err(e) => format!("Couldn't save: {e}"),
                                 };
@@ -454,6 +462,14 @@ pub async fn run(data: PathBuf, mut app: App) -> Result<(), String> {
                                 let ctx = context(&data, &menu_for, &app, &server, web_state(&data, &menu_for, &online, &web));
                                 if let Some(menu) = &mut app.menu {
                                     menu.finished(&Effect::WebSet(on), said, &ctx);
+                                }
+                                if on {
+                                    // Say now, not later, if the website could not control this computer.
+                                    let (invites, tx, id) = (web.invites(), notes_tx.clone(), menu_for.clone());
+                                    tokio::spawn(async move {
+                                        let said = web::after_turning_on(&invites.list().await);
+                                        let _ = tx.send(Note::WebChecked(id, said));
+                                    });
                                 }
                             }
                             effect @ (Effect::WebInvite | Effect::WebInvites | Effect::WebRemove(_)) => {
