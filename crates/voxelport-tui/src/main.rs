@@ -2,6 +2,8 @@
 //! window app. Beta, published at https://cli.voxelport.in (tools/publish-cli.sh).
 
 mod app;
+#[cfg(target_os = "linux")]
+mod background;
 mod jobs;
 mod menu;
 mod online;
@@ -19,6 +21,7 @@ use voxelport_core::profiles;
 use crate::app::{App, Server};
 
 const USAGE: &str = "usage: voxelport-tui [--data <folder>]                              open the app
+       voxelport-tui [--data <folder>] --foreground                 Linux: stop everything when the terminal closes
        voxelport-tui [--data <folder>] add <server folder> [name]   add a server you already have";
 
 /// Its own folder, not the window app's, until the two can safely share one.
@@ -74,6 +77,10 @@ fn main() -> ExitCode {
         data = Some(PathBuf::from(args.remove(1)));
         args.remove(0);
     }
+    let foreground = args.first().map(String::as_str) == Some("--foreground");
+    if foreground {
+        args.remove(0);
+    }
     let Some(data) = data.or_else(default_data_dir) else {
         eprintln!("No home folder found. Use --data <folder>.");
         return ExitCode::FAILURE;
@@ -81,6 +88,25 @@ fn main() -> ExitCode {
     if let Err(e) = std::fs::create_dir_all(&data) {
         eprintln!("Cannot use {}: {e}", data.display());
         return ExitCode::FAILURE;
+    }
+    // On Linux the app keeps running when the terminal closes (see `background`).
+    #[cfg(target_os = "linux")]
+    {
+        use std::io::IsTerminal;
+        let background_result = match args.first().map(String::as_str) {
+            Some("--keeper") => Some(background::keeper(&data)),
+            None if !foreground && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() => Some(background::window(&data)),
+            _ => None,
+        };
+        if let Some(result) = background_result {
+            return match result {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
     }
     let result = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] => tokio::runtime::Runtime::new().map_err(|e| e.to_string()).and_then(|rt| rt.block_on(run::run(data.clone(), App::new(servers(&data))))),

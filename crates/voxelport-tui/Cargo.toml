@@ -1,6 +1,6 @@
 [package]
 name = "voxelport-tui"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "VoxelPort in the terminal."
 license = "MIT"
@@ -11,6 +11,9 @@ voxelport-core = { path = "../voxelport-core" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 ratatui = "0.29"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"

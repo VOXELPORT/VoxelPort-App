@@ -21,6 +21,8 @@ VoxelPort as a full-screen terminal app. Development preview, not released.
 Signing in on a server with no screen: press d, open the shown address on any device, approve, then copy the
 `http://127.0.0.1…` address the browser ends on into the box in the app and press Enter.
 
+On Linux it keeps running when the terminal closes: Ctrl+D leaves, `vp` comes back, `q` ends it.
+
 It keeps its own data (`%APPDATA%\voxelport-tui` or `~/.local/share/voxelport-tui`); `--data <folder>` overrides.
 
 ## Linux

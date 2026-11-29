@@ -95,13 +95,15 @@ pub struct App {
     pub wizard: Option<Wizard>,
     /// Some while a server's options menu is open. It takes the keys.
     pub menu: Option<Menu>,
+    /// The app is kept running in the background, so Ctrl+D leaves it.
+    pub detachable: bool,
     /// s was pressed once on a running server; a second s stops it.
     stop_asked: bool,
 }
 
 impl App {
     pub fn new(servers: Vec<Server>) -> Self {
-        Self { servers, selected: 0, running: None, status: "stopped".into(), players: 0, console: VecDeque::new(), input: None, message: String::new(), allowed: false, account: String::new(), public: None, bedrock: None, sign_in_url: None, pasted: String::new(), wizard: None, menu: None, stop_asked: false }
+        Self { servers, selected: 0, running: None, status: "stopped".into(), players: 0, console: VecDeque::new(), input: None, message: String::new(), allowed: false, account: String::new(), public: None, bedrock: None, sign_in_url: None, pasted: String::new(), wizard: None, menu: None, detachable: false, stop_asked: false }
     }
 
     /// Control characters are dropped, so nothing a server (or a player in chat) prints can drive the terminal.
@@ -218,7 +220,7 @@ impl App {
                 if self.running.is_none() {
                     return Some(Action::Quit);
                 }
-                self.message = "Stop the server first (press s), then quit.".into();
+                self.message = if self.detachable { "Press Ctrl+D to leave it running, or s twice to stop the server first." } else { "Stop the server first (press s), then quit." }.into();
             }
             Key::Char(_) if self.running.is_some() => self.message = "To type a command, press Enter first.".into(),
             _ => {}
@@ -488,6 +490,15 @@ mod tests {
         assert_eq!(a.pasted, "ab");
         a.key(Key::Esc);
         assert!(a.pasted.is_empty() && a.sign_in_url.is_none());
+    }
+
+    #[test]
+    fn quitting_with_a_running_server_says_how_to_leave_it_running() {
+        let mut a = app();
+        a.detachable = true;
+        a.running = Some("a".into());
+        assert_eq!(a.key(Key::Char('q')), None);
+        assert!(a.message.contains("Ctrl+D"), "{}", a.message);
     }
 
     #[test]

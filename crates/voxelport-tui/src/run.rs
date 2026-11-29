@@ -154,6 +154,10 @@ pub async fn run(data: PathBuf, mut app: App) -> Result<(), String> {
     // Which start is being prepared; stopping moves it on, so a late answer starts nothing.
     let mut starting: u64 = 0;
     account_state(&online, &mut app);
+    app.detachable = std::env::var_os("VOXELPORT_BACKGROUND").is_some();
+    if app.detachable {
+        app.message = "Ctrl+D leaves this running in the background.".into();
+    }
     // init() also restores the terminal if the program panics.
     let mut terminal = ratatui::try_init().map_err(|e| format!("This needs an interactive terminal ({e})."))?;
     let result = loop {
@@ -315,6 +319,10 @@ pub async fn run(data: PathBuf, mut app: App) -> Result<(), String> {
                 Event::Names(_) => {}
             },
             Some(term) = keys.recv() => {
+                // A new size, or a window just opened on a background app: draw everything again.
+                if matches!(term, Term::Resize(..)) {
+                    let _ = terminal.clear();
+                }
                 let Term::Key(k) = term else { continue };
                 if k.kind != KeyEventKind::Press {
                     continue;
