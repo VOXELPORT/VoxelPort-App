@@ -1,5 +1,5 @@
-//! VoxelPort in the terminal. Stage 1: list servers, start and stop one, watch its console, type commands, sign in with
-//! Discord and make the server public. Development preview, not released.
+//! VoxelPort in the terminal: make and run a Minecraft server, and make it public with the same account rules as the
+//! window app. Beta, published at https://cli.voxelport.in (tools/publish-cli.sh).
 
 mod app;
 mod jobs;
@@ -57,6 +57,18 @@ fn servers(data: &Path) -> Vec<Server> {
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // Answered before anything is created on disk.
+    match args.first().map(String::as_str) {
+        Some("--version" | "-V") => {
+            println!("voxelport-tui {} (beta)", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        Some("--help" | "-h") => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        _ => {}
+    }
     let mut data = None;
     if args.first().map(String::as_str) == Some("--data") && args.len() >= 2 {
         data = Some(PathBuf::from(args.remove(1)));

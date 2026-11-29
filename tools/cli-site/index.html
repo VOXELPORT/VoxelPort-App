@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VoxelPort in the terminal (beta)</title>
+<meta name="description" content="Host a Minecraft server from a terminal: Linux and Windows, no port forwarding.">
+<style>
+  :root { color-scheme: dark light; }
+  body { font: 16px/1.6 system-ui, sans-serif; max-width: 44rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
+  h1 { line-height: 1.2; margin-bottom: .25rem; }
+  h2 { margin-top: 2rem; font-size: 1.15rem; }
+  pre { padding: .8rem 1rem; border: 1px solid #8886; border-radius: 8px; overflow-x: auto; }
+  code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; }
+  td { padding: .15rem 1rem .15rem 0; vertical-align: top; }
+</style>
+</head>
+<body>
+<h1>VoxelPort in the terminal <small>(beta)</small></h1>
+<p>Create, run and share a Minecraft server from a terminal, on a PC, a VPS or a Raspberry Pi. Friends join without port forwarding.</p>
+
+<h2>Linux (x86-64 and ARM64)</h2>
+<pre><code>curl -fsSL https://cli.voxelport.in/install.sh | sh</code></pre>
+
+<h2>Windows (PowerShell)</h2>
+<pre><code>irm https://cli.voxelport.in/install.ps1 | iex</code></pre>
+
+<p>Then start it with <code>voxelport-tui</code>. Run the same command again to update.</p>
+
+<h2>Keys</h2>
+<table>
+<tr><td><code>n</code></td><td>new server (type, version, name, memory, Minecraft EULA)</td></tr>
+<tr><td><code>s</code></td><td>start; press twice to stop</td></tr>
+<tr><td><code>Enter</code></td><td>type a console command</td></tr>
+<tr><td><code>d</code></td><td>sign in with Discord (needed to make a server public)</td></tr>
+<tr><td><code>p</code></td><td>make public, or private again</td></tr>
+<tr><td><code>o</code></td><td>players, settings, backups, plugins and mods, files, custom address, Bedrock, memory</td></tr>
+<tr><td><code>x</code></td><td>delete a server</td></tr>
+<tr><td><code>q</code></td><td>quit, once the server is stopped</td></tr>
+</table>
+
+<h2>Servers with no screen</h2>
+<p>Press <code>d</code>, open the shown address on your phone or PC and approve. The browser ends on a page that cannot load, at an address starting <code>http://127.0.0.1</code>. Copy that whole address, paste it into the app and press Enter.</p>
+
+<h2>Good to know</h2>
+<p>The server stops when you close the app. On a remote machine, run it inside <code>tmux</code> or <code>screen</code> so it keeps running after you disconnect.</p>
+<p>This is a beta. Automatic backups, voice chat, auto-sleep, the public server list and modpacks are not in the terminal app yet.</p>
+<p><a href="https://voxelport.in">voxelport.in</a> · <a href="https://discord.gg/JAUfmey2fP">Discord</a> · <a href="/SHA256SUMS">checksums</a></p>
+</body>
+</html>
