@@ -21,6 +21,18 @@ pub struct Ctx {
     pub online: Vec<String>,
     /// This server is public and the relay has answered.
     pub public: bool,
+    pub web: WebState,
+}
+
+/// What the Web control page needs to know.
+#[derive(Debug, Clone, Default)]
+pub struct WebState {
+    /// Signed in and in the Discord server.
+    pub allowed: bool,
+    /// Web control is switched on for the server of this menu.
+    pub on: bool,
+    /// False once the service has said the account is not Supporter+.
+    pub perk: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +58,10 @@ pub enum Effect {
     Bedrock(bool),
     ClaimAddress(String),
     ReleaseAddress,
+    WebSet(bool),
+    WebInvite,
+    WebInvites,
+    WebRemove(i64),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,6 +91,8 @@ enum Page {
     ConfirmDelete { files: bool },
     Address,
     NewAddress,
+    Web,
+    Invites(Vec<(i64, String)>),
     Working,
 }
 
@@ -198,6 +216,7 @@ impl Menu {
                 }
                 rows.push(("Files".into(), Item::Go(Page::Files(String::new()))));
                 rows.push(("Custom address".into(), Item::Go(Page::Address)));
+                rows.push(("Web control".into(), Item::Go(Page::Web)));
                 if bedrock_install::supported(&kind) {
                     let on = p["bedrock"] == true;
                     rows.push((format!("Bedrock players: {}", if on { "on" } else { "off" }), Item::Do(Effect::Bedrock(!on))));
@@ -361,6 +380,29 @@ impl Menu {
                 input = Some(String::new());
                 "The name before .voxelport.in".into()
             }
+            Page::Web => {
+                if !ctx.web.allowed {
+                    rows.push(info("Press d to sign in with Discord first."));
+                } else if !ctx.web.on {
+                    rows.push(("Turn on for this server".into(), Item::Do(Effect::WebSet(true))));
+                } else {
+                    if ctx.web.perk == Some(false) {
+                        rows.push(info("Web control needs Supporter+ on this account."));
+                    }
+                    rows.push(("Make an invite link for a friend (7 days)".into(), Item::Do(Effect::WebInvite)));
+                    rows.push(("Invite links".into(), Item::Do(Effect::WebInvites)));
+                    rows.push(("Turn off".into(), Item::Do(Effect::WebSet(false))));
+                    rows.push(info("Your own panel: web.voxelport.in (sign in with the same Discord)"));
+                }
+                "Web control (Supporter+): start, stop, restart, kick".into()
+            }
+            Page::Invites(links) => {
+                rows.extend(links.iter().map(|(id, what)| (format!("{what}  (enter removes it)"), Item::Do(Effect::WebRemove(*id)))));
+                if rows.is_empty() {
+                    rows.push(info("No invite links."));
+                }
+                "Invite links".into()
+            }
             Page::Working => "Please wait".into(),
         };
         if !same {
@@ -381,6 +423,7 @@ impl Menu {
             Page::Files(rel) if !rel.is_empty() => Page::Files(rel.rsplit_once('/').map_or(String::new(), |(up, _)| up.to_string())),
             Page::ConfirmDelete { .. } => Page::Delete,
             Page::NewAddress => Page::Address,
+            Page::Invites(_) => Page::Web,
             _ => Page::Root,
         })
     }
@@ -426,7 +469,7 @@ impl Menu {
                     }
                     Item::Do(effect) => {
                         // Slow jobs get a waiting page; their answer comes back through `finished` or `results`.
-                        if matches!(effect, Effect::Backup | Effect::Restore(_) | Effect::InstallAddon(_) | Effect::Bedrock(_)) {
+                        if matches!(effect, Effect::Backup | Effect::Restore(_) | Effect::InstallAddon(_) | Effect::Bedrock(_) | Effect::WebInvite | Effect::WebInvites | Effect::WebRemove(_)) {
                             self.note = "Working…".into();
                             self.go(Page::Working, ctx);
                         }
@@ -519,12 +562,19 @@ impl Menu {
         self.go(Page::Results(hits), ctx);
     }
 
+    /// The list of invite links arrived.
+    pub fn invites(&mut self, links: Vec<(i64, String)>, ctx: &Ctx) {
+        self.note.clear();
+        self.go(Page::Invites(links), ctx);
+    }
+
     /// A slow job ended: say how, and show where it happened.
     pub fn finished(&mut self, effect: &Effect, note: String, ctx: &Ctx) {
         let page = match effect {
             Effect::Backup | Effect::Restore(_) => Page::Backups,
             Effect::Search(_) | Effect::InstallAddon(_) => Page::Addons,
             Effect::ClaimAddress(_) | Effect::ReleaseAddress => Page::Address,
+            Effect::WebSet(_) | Effect::WebInvite | Effect::WebInvites | Effect::WebRemove(_) => Page::Web,
             _ => Page::Root,
         };
         self.go(page, ctx);
@@ -553,7 +603,7 @@ mod tests {
         std::fs::write(server.path().join("server.properties"), "motd=hi\npvp=true\nmax-players=20\nserver-port=25565\n").unwrap();
         std::fs::write(server.path().join("server.jar"), "x").unwrap();
         let p = profiles::create(data.path(), &json!({ "name": "alpha", "type": "paper", "version": "26.3", "serverDir": server.path().to_string_lossy(), "port": 25565, "minRamMb": 1024, "maxRamMb": 2048 })).unwrap();
-        let ctx = Ctx { data: data.path().to_path_buf(), id: p["id"].as_str().unwrap().to_string(), running: false, online: Vec::new(), public: false };
+        let ctx = Ctx { data: data.path().to_path_buf(), id: p["id"].as_str().unwrap().to_string(), running: false, online: Vec::new(), public: false, web: WebState::default() };
         Fixture { _data: data, server, ctx }
     }
 
@@ -692,6 +742,23 @@ mod tests {
         let f = fixture();
         let mut m = Menu::open(&f.ctx);
         assert_eq!(pick(&mut m, &f.ctx, "Bedrock players: off"), Outcome::Do(Effect::Bedrock(true)));
+    }
+
+    #[test]
+    fn web_control_needs_a_sign_in_and_offers_links_only_when_on() {
+        let mut f = fixture();
+        let mut m = Menu::open(&f.ctx);
+        pick(&mut m, &f.ctx, "Web control");
+        assert!(m.labels()[0].starts_with("Press d"));
+        f.ctx.web.allowed = true;
+        let mut m = Menu::open(&f.ctx);
+        pick(&mut m, &f.ctx, "Web control");
+        assert_eq!(pick(&mut m, &f.ctx, "Turn on"), Outcome::Do(Effect::WebSet(true)));
+        f.ctx.web.on = true;
+        m.finished(&Effect::WebSet(true), "On.".into(), &f.ctx);
+        assert_eq!(pick(&mut m, &f.ctx, "Make an invite"), Outcome::Do(Effect::WebInvite));
+        m.invites(vec![(4, "terminal (used 0 times)".into())], &f.ctx);
+        assert_eq!(pick(&mut m, &f.ctx, "terminal"), Outcome::Do(Effect::WebRemove(4)));
     }
 
     #[test]

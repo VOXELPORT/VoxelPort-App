@@ -11,6 +11,7 @@ mod public;
 mod run;
 mod setup;
 mod ui;
+mod web;
 mod wizard;
 
 use std::path::{Path, PathBuf};

@@ -9,15 +9,17 @@ use ratatui::crossterm::event::{self, Event as Term, KeyCode, KeyEventKind, KeyM
 use voxelport_core::server_process::{Event, ServerProcess, StopPolicy};
 use voxelport_core::bedrock_endpoint::{endpoint_ready, remember_bedrock_endpoint, Endpoint, FullEndpoint};
 use voxelport_core::tunnel::Tunnel;
+use voxelport_core::webcontrol::Outcome as WebOutcome;
 use voxelport_core::profiles;
 
 use crate::app::{Action, App, Key};
 use crate::jobs;
-use crate::menu::{Ctx, Effect, Menu, Outcome};
+use crate::menu::{Ctx, Effect, Menu, Outcome, WebState};
 use crate::online::{self, Online};
 use crate::public::{load_address, Public, Route, Signal};
 use crate::setup::{self, Launch};
 use crate::ui;
+use crate::web::{self, Web};
 use crate::wizard::Wizard;
 
 async fn launch(server: &ServerProcess, launch: Launch) -> Result<(), String> {
@@ -60,11 +62,18 @@ enum Note {
     Installed(Result<String, String>),
     Job(String, Effect, Result<String, String>),
     Found(String, Effect, Result<Vec<crate::menu::Hit>, String>),
+    InviteLink(String, Effect, Result<String, String>),
+    InviteList(String, Effect, Result<Vec<(i64, String)>, String>),
 }
 
-fn context(data: &Path, id: &str, app: &App, server: &ServerProcess) -> Ctx {
+fn web_state(data: &Path, id: &str, online: &Online, web: &Web) -> WebState {
+    let (on, chosen) = web::saved(data);
+    WebState { allowed: online.web_allowed(), on: on && chosen.as_deref() == Some(id), perk: web.perk() }
+}
+
+fn context(data: &Path, id: &str, app: &App, server: &ServerProcess, web: WebState) -> Ctx {
     let mine = app.running.as_deref() == Some(id);
-    Ctx { data: data.to_path_buf(), id: id.to_string(), running: mine, online: if mine { server.online_names() } else { Vec::new() }, public: mine && app.public.as_deref().is_some_and(|a| a != "connecting") }
+    Ctx { data: data.to_path_buf(), id: id.to_string(), running: mine, online: if mine { server.online_names() } else { Vec::new() }, public: mine && app.public.as_deref().is_some_and(|a| a != "connecting"), web }
 }
 
 /// Gets a server ready on another task (Java may have to be downloaded), then asks for it to be launched.
@@ -154,6 +163,9 @@ pub async fn run(data: PathBuf, mut app: App) -> Result<(), String> {
     // Which start is being prepared; stopping moves it on, so a late answer starts nothing.
     let mut starting: u64 = 0;
     account_state(&online, &mut app);
+    let (mut web, mut web_requests) = Web::new(online.account.clone(), &online.token);
+    // Keeps what the web page sees current even while nothing else happens.
+    let mut tick = tokio::time::interval(Duration::from_secs(1));
     app.detachable = std::env::var_os("VOXELPORT_BACKGROUND").is_some();
     if app.detachable {
         app.message = "Ctrl+D leaves this running in the background.".into();
@@ -179,6 +191,62 @@ pub async fn run(data: PathBuf, mut app: App) -> Result<(), String> {
             app.bedrock = public.bedrock_address();
         }
         tokio::select! {
+            _ = tick.tick() => {
+                let (on, chosen) = web::saved(&data);
+                web.sync(on, online.web_allowed());
+                if web.is_listening() {
+                    let mine = chosen.is_some() && chosen == app.running;
+                    let (players, lines) = if mine { (server.online_names(), server.recent_logs()) } else { (Vec::new(), Vec::new()) };
+                    web.publish(web::status_word(mine, &app.status), players, lines);
+                }
+            }
+            // A button pressed on web.voxelport.in does what the matching key does.
+            Some(request) = web_requests.recv() => {
+                let chosen = web::saved(&data).1.filter(|id| profiles::get(&data, id).is_some());
+                let mine = chosen.is_some() && chosen == app.running;
+                let outcome = match (request.action.as_str(), chosen) {
+                    (_, None) => WebOutcome::err("No server is chosen for web control in the app."),
+                    ("start", Some(id)) => {
+                        if app.running.is_some() {
+                            WebOutcome::err(if mine { "The server is already running." } else { "Another server is running in the app." })
+                        } else {
+                            app.console.clear();
+                            app.running = Some(id.clone());
+                            app.status = "preparing".into();
+                            restarted_for = None;
+                            starting += 1;
+                            prepare(starting, &data, &id, &online.token, &notes_tx);
+                            WebOutcome::ok("Starting")
+                        }
+                    }
+                    ("stop", Some(_)) if mine => {
+                        starting += 1;
+                        restarting = false;
+                        if server.is_running() {
+                            let server = server.clone();
+                            tokio::spawn(async move { server.stop().await });
+                        } else {
+                            stopped(&mut app);
+                        }
+                        WebOutcome::ok("Stopping")
+                    }
+                    ("restart", Some(_)) if mine && server.is_running() => {
+                        restarting = true;
+                        let server = server.clone();
+                        tokio::spawn(async move { server.stop().await });
+                        WebOutcome::ok("Restarting")
+                    }
+                    ("kick", Some(_)) if mine => match request.player.as_deref() {
+                        Some(name) if server.online_names().iter().any(|n| n == name) => {
+                            if server.player_action("kick", name).await { WebOutcome::ok("Kicked") } else { WebOutcome::err("Could not kick.") }
+                        }
+                        _ => WebOutcome::err("That player is not online."),
+                    },
+                    _ => WebOutcome::err("The server is not running."),
+                };
+                app.log(format!("[VoxelPort] Web control: {} - {}", request.action, outcome.message));
+                let _ = request.reply.send(outcome);
+            }
             ev = public.event() => match public.handle(ev) {
                 Some(Signal::Say(line)) => app.log(format!("[VoxelPort] {line}")),
                 Some(Signal::Problem(e)) => {
@@ -263,14 +331,35 @@ pub async fn run(data: PathBuf, mut app: App) -> Result<(), String> {
                 }
                 Note::Job(id, effect, result) => {
                     let said = result.unwrap_or_else(|e| e);
-                    let ctx = context(&data, &id, &app, &server);
+                    let ctx = context(&data, &id, &app, &server, web_state(&data, &id, &online, &web));
                     match &mut app.menu {
                         Some(menu) if menu_for == id => menu.finished(&effect, said, &ctx),
                         _ => app.message = said,
                     }
                 }
+                Note::InviteLink(id, effect, result) => match result {
+                    Ok(url) => {
+                        app.menu = None;
+                        app.link = Some(url);
+                    }
+                    Err(e) => {
+                        let ctx = context(&data, &id, &app, &server, web_state(&data, &id, &online, &web));
+                        if let Some(menu) = app.menu.as_mut().filter(|_| menu_for == id) {
+                            menu.finished(&effect, e, &ctx);
+                        }
+                    }
+                },
+                Note::InviteList(id, effect, result) => {
+                    let ctx = context(&data, &id, &app, &server, web_state(&data, &id, &online, &web));
+                    if let Some(menu) = app.menu.as_mut().filter(|_| menu_for == id) {
+                        match result {
+                            Ok(links) => menu.invites(links, &ctx),
+                            Err(e) => menu.finished(&effect, e, &ctx),
+                        }
+                    }
+                }
                 Note::Found(id, effect, result) => {
-                    let ctx = context(&data, &id, &app, &server);
+                    let ctx = context(&data, &id, &app, &server, web_state(&data, &id, &online, &web));
                     if let Some(menu) = app.menu.as_mut().filter(|_| menu_for == id) {
                         match result {
                             Ok(hits) => menu.results(hits, &ctx),
@@ -330,7 +419,7 @@ pub async fn run(data: PathBuf, mut app: App) -> Result<(), String> {
                 // An open options menu takes every key (Ctrl+C closes it).
                 if app.menu.is_some() && !k.modifiers.contains(KeyModifiers::CONTROL) {
                     let Some(key) = key_of(k.code) else { continue };
-                    let ctx = context(&data, &menu_for, &app, &server);
+                    let ctx = context(&data, &menu_for, &app, &server, web_state(&data, &menu_for, &online, &web));
                     let outcome = app.menu.as_mut().map(|m| m.key(key, &ctx)).unwrap_or(Outcome::Stay);
                     match outcome {
                         Outcome::Stay => app.servers = crate::servers(&data),
@@ -354,6 +443,32 @@ pub async fn run(data: PathBuf, mut app: App) -> Result<(), String> {
                                 if !server.send_command(&line).await {
                                     app.message = "The server did not take that command.".into();
                                 }
+                            }
+                            Effect::WebSet(on) => {
+                                let said = match web::save(&data, on, Some(&menu_for)) {
+                                    Ok(()) if on => "On. Open web.voxelport.in and sign in with the same Discord.".to_string(),
+                                    Ok(()) => "Off.".to_string(),
+                                    Err(e) => format!("Couldn't save: {e}"),
+                                };
+                                web.sync(web::saved(&data).0, online.web_allowed());
+                                let ctx = context(&data, &menu_for, &app, &server, web_state(&data, &menu_for, &online, &web));
+                                if let Some(menu) = &mut app.menu {
+                                    menu.finished(&Effect::WebSet(on), said, &ctx);
+                                }
+                            }
+                            effect @ (Effect::WebInvite | Effect::WebInvites | Effect::WebRemove(_)) => {
+                                let (invites, tx, id) = (web.invites(), notes_tx.clone(), menu_for.clone());
+                                tokio::spawn(async move {
+                                    let note = match effect {
+                                        Effect::WebInvite => Note::InviteLink(id, Effect::WebInvite, invites.create().await),
+                                        Effect::WebRemove(link) => match invites.remove(link).await {
+                                            Ok(()) => Note::InviteList(id, Effect::WebInvites, invites.list().await),
+                                            Err(e) => Note::InviteList(id, Effect::WebInvites, Err(e)),
+                                        },
+                                        _ => Note::InviteList(id, Effect::WebInvites, invites.list().await),
+                                    };
+                                    let _ = tx.send(note);
+                                });
                             }
                             Effect::ClaimAddress(name) => {
                                 if let Err(e) = public.claim(&name) {
@@ -439,11 +554,11 @@ pub async fn run(data: PathBuf, mut app: App) -> Result<(), String> {
                         });
                     }
                     Some(Action::Options(id)) => {
-                        app.menu = Some(Menu::open(&context(&data, &id, &app, &server)));
+                        app.menu = Some(Menu::open(&context(&data, &id, &app, &server, web_state(&data, &id, &online, &web))));
                         menu_for = id;
                     }
                     Some(Action::Delete(id)) => {
-                        app.menu = Some(Menu::open_delete(&context(&data, &id, &app, &server)));
+                        app.menu = Some(Menu::open_delete(&context(&data, &id, &app, &server, web_state(&data, &id, &online, &web))));
                         menu_for = id;
                     }
                     Some(Action::SetRam { id, ram_mb }) => match setup::set_ram(&data, &id, ram_mb) {

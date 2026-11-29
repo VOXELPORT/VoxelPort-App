@@ -23,6 +23,9 @@ Signing in on a server with no screen: press d, open the shown address on any de
 
 On Linux it keeps running when the terminal closes: Ctrl+D leaves, `vp` comes back, `q` ends it.
 
+Web control (Supporter+): `o` > Web control turns it on for a server; then web.voxelport.in can start, stop, restart,
+kick and read its console, and friends can be invited.
+
 It keeps its own data (`%APPDATA%\voxelport-tui` or `~/.local/share/voxelport-tui`); `--data <folder>` overrides.
 
 ## Linux
