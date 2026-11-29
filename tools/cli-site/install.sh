@@ -51,7 +51,7 @@ main() {
 
     case ":$PATH:" in
         *":$dir:"*) say "Start it with:  $short" ;;
-        *) say "Start it with:  $short   (after logging out and in again, or now with:  export PATH=\"$dir:$PATH\")" ;;
+        *) say "Start it with:  $short   (after logging out and in again, or now with:  export PATH=\"$dir:\$PATH\")" ;;
     esac
 }
 
