@@ -11,6 +11,7 @@
 //! players instead of growing memory, and a connection that makes no progress for 30 seconds is dropped and reconnected.
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -174,6 +175,8 @@ pub struct StartParams {
     pub relay_urls: Vec<String>,
     pub token: String,
     pub local_port: u16,
+    /// Where the forwarded ports are, when not on this computer. Only the caller decides which addresses are allowed.
+    pub local_host: Option<std::net::IpAddr>,
     pub udp_port: Option<u16>,
     pub bedrock_port: Option<u16>,
     pub voice_port: Option<u16>,
@@ -819,10 +822,10 @@ impl Session<'_> {
         let port = if bedrock { self.p.bedrock_port } else { Some(self.p.local_port) }.unwrap_or(self.p.local_port);
         let (tx, rx) = unbounded_channel::<Vec<u8>>();
         let pending = Arc::new(AtomicUsize::new(0));
-        let task = tokio::spawn(player_task(conn.clone(), gen, port, self.internal.clone(), rx, pending.clone(), self.outbound.clone(), self.t.0.ev.clone()));
+        let task = tokio::spawn(player_task(conn.clone(), gen, local_address(&self.p, port), self.internal.clone(), rx, pending.clone(), self.outbound.clone(), self.t.0.ev.clone()));
         self.players.insert(conn.clone(), Player { gen, tx, pending, raw: hex_conn_id(&conn), bedrock, task: task.abort_handle() });
         self.emit_player_count();
-        self.log(format!("{} connected{} → 127.0.0.1:{port}", if bedrock { "Bedrock signaling" } else { "Player" }, ip.map(|i| format!(" from {i}")).unwrap_or_default()));
+        self.log(format!("{} connected{} → {}", if bedrock { "Bedrock signaling" } else { "Player" }, ip.map(|i| format!(" from {i}")).unwrap_or_default(), local_address(&self.p, port)));
     }
 
     /// Relay -> local server, with a bounded per-player pending-write budget.
@@ -880,7 +883,7 @@ impl Session<'_> {
         self.gen += 1;
         let gen = self.gen;
         let (tx, rx) = unbounded_channel::<Vec<u8>>();
-        let task = tokio::spawn(udp_task(conn.clone(), voice, gen, port, self.internal.clone(), rx));
+        let task = tokio::spawn(udp_task(conn.clone(), voice, gen, local_address(&self.p, port), self.internal.clone(), rx));
         let s = UdpSession { gen, tx, raw: hex_conn_id(&conn), task: task.abort_handle() };
         if voice { self.voice.insert(conn, s) } else { self.udp.insert(conn, s) };
         self.t.0.udp_sessions.store(self.udp.len() + self.voice.len(), Ordering::SeqCst);
@@ -918,20 +921,24 @@ pub(crate) fn disable_nagle() -> bool {
     true
 }
 
+fn local_address(p: &StartParams, port: u16) -> SocketAddr {
+    SocketAddr::new(p.local_host.unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)), port)
+}
+
 /// One player: connect to the local server, then pass bytes both ways. Local bytes are only read while the relay connection is keeping up.
 #[allow(clippy::too_many_arguments)]
-async fn player_task(conn: String, gen: u64, port: u16, to_actor: UnboundedSender<Internal>, mut rx: UnboundedReceiver<Vec<u8>>, pending: Arc<AtomicUsize>, outbound: Arc<AtomicUsize>, ev: UnboundedSender<TunnelEvent>) {
+async fn player_task(conn: String, gen: u64, target: SocketAddr, to_actor: UnboundedSender<Internal>, mut rx: UnboundedReceiver<Vec<u8>>, pending: Arc<AtomicUsize>, outbound: Arc<AtomicUsize>, ev: UnboundedSender<TunnelEvent>) {
     let closed = |to: &UnboundedSender<Internal>| {
         let _ = to.send(Internal::PlayerClosed { conn: conn.clone(), gen });
     };
-    let stream = match tokio::time::timeout(LOCAL_CONNECT_TIMEOUT, TcpStream::connect(("127.0.0.1", port))).await {
+    let stream = match tokio::time::timeout(LOCAL_CONNECT_TIMEOUT, TcpStream::connect(target)).await {
         Ok(Ok(s)) => s,
         Ok(Err(e)) => {
-            let _ = ev.send(TunnelEvent::Log(format!("Could not reach a local server on 127.0.0.1:{port}: {e}")));
+            let _ = ev.send(TunnelEvent::Log(format!("Could not reach a local server on {target}: {e}")));
             return closed(&to_actor);
         }
         Err(_) => {
-            let _ = ev.send(TunnelEvent::Log(format!("Could not reach a local server on 127.0.0.1:{port}: Local server connect timeout after {}ms", LOCAL_CONNECT_TIMEOUT.as_millis())));
+            let _ = ev.send(TunnelEvent::Log(format!("Could not reach a local server on {target}: Local server connect timeout after {}ms", LOCAL_CONNECT_TIMEOUT.as_millis())));
             return closed(&to_actor);
         }
     };
@@ -978,8 +985,15 @@ async fn player_task(conn: String, gen: u64, port: u16, to_actor: UnboundedSende
 }
 
 /// One UDP session (a Bedrock client or a voice client): a socket to the local port; replies go back to the relay. Idle sessions end.
-async fn udp_task(conn: String, voice: bool, gen: u64, port: u16, to_actor: UnboundedSender<Internal>, mut rx: UnboundedReceiver<Vec<u8>>) {
-    let Ok(sock) = UdpSocket::bind("127.0.0.1:0").await else {
+async fn udp_task(conn: String, voice: bool, gen: u64, target: SocketAddr, to_actor: UnboundedSender<Internal>, mut rx: UnboundedReceiver<Vec<u8>>) {
+    // Replies have to find their way back: a loopback socket cannot reach another machine.
+    let from = match target {
+        SocketAddr::V4(a) if a.ip().is_loopback() => "127.0.0.1:0",
+        SocketAddr::V4(_) => "0.0.0.0:0",
+        SocketAddr::V6(a) if a.ip().is_loopback() => "[::1]:0",
+        SocketAddr::V6(_) => "[::]:0",
+    };
+    let Ok(sock) = UdpSocket::bind(from).await else {
         let _ = to_actor.send(Internal::UdpClosed { conn, voice, gen });
         return;
     };
@@ -987,7 +1001,7 @@ async fn udp_task(conn: String, voice: bool, gen: u64, port: u16, to_actor: Unbo
     loop {
         tokio::select! {
             out = rx.recv() => match out {
-                Some(d) => { let _ = sock.send_to(&d, ("127.0.0.1", port)).await; }
+                Some(d) => { let _ = sock.send_to(&d, target).await; }
                 None => return,
             },
             r = sock.recv_from(&mut buf) => match r {

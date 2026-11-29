@@ -1058,3 +1058,40 @@ async fn only_a_relay_that_announces_it_can_wake_a_server_counts() {
     }
     assert!(!t.relay_wakes(), "an older relay must switch it off again");
 }
+
+#[tokio::test]
+async fn a_tunnel_can_point_at_another_address_than_this_computer_s_own() {
+    // 127.0.0.2 stands in for another machine: nothing listens on 127.0.0.1 at these ports.
+    let tcp = TcpListener::bind("127.0.0.2:0").await.unwrap();
+    let port = tcp.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let (mut s, _) = tcp.accept().await.unwrap();
+        let mut buf = [0u8; 64];
+        let n = s.read(&mut buf).await.unwrap();
+        s.write_all(&[b"far:", &buf[..n]].concat()).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    });
+    let udp = UdpSocket::bind("127.0.0.2:0").await.unwrap();
+    let udp_port = udp.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let mut buf = [0u8; 64];
+        let (n, from) = udp.recv_from(&mut buf).await.unwrap();
+        udp.send_to(&[b"far:", &buf[..n]].concat(), from).await.unwrap();
+    });
+
+    let mut r = Rig::standard(port, |p| {
+        p.local_host = Some("127.0.0.2".parse().unwrap());
+        p.udp_port = Some(udp_port);
+    })
+    .await;
+    r.go_online(json!({})).await;
+
+    let conn = "conn-1234567890abcdef";
+    r.send(json!({ "type": "connect", "conn": conn, "ip": "203.0.113.5" })).await;
+    r.send(json!({ "type": "data", "conn": conn, "data": "aGk=" })).await;
+    assert_eq!(r.next_json_of("data").await["data"], "ZmFyOmhp"); // "far:hi"
+
+    r.send(json!({ "type": "udp", "conn": "udp-1234567890abcdef", "data": "aGk=", "ip": "203.0.113.5" })).await;
+    assert_eq!(r.next_json_of("udp").await["data"], "ZmFyOmhp");
+    r.finish().await;
+}
