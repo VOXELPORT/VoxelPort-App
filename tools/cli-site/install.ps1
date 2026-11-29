@@ -24,11 +24,21 @@
     try { Move-Item -LiteralPath $new -Destination (Join-Path $dir $file) -Force }
     catch { throw 'Close VoxelPort (stop the server, press q) and run this again.' }
 
+    # The short name, unless something else is already called that.
+    $short = 'vp'
+    $other = Get-Command vp -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($other -and $other.Source -ne (Join-Path $dir 'vp.cmd')) {
+        $short = 'voxelport-tui'
+        Write-Host "Not adding 'vp': you already have one."
+    } else {
+        Set-Content -LiteralPath (Join-Path $dir 'vp.cmd') -Encoding Ascii -Value '@"%~dp0voxelport-tui.exe" %*'
+    }
+
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
     if (($userPath -split ';') -notcontains $dir) {
         [Environment]::SetEnvironmentVariable('Path', ((@($userPath, $dir) | Where-Object { $_ }) -join ';'), 'User')
         $env:Path = "$env:Path;$dir"
     }
     Write-Host "Installed $(& (Join-Path $dir $file) --version)"
-    Write-Host 'Start it with:  voxelport-tui'
+    Write-Host "Start it with:  $short"
 }

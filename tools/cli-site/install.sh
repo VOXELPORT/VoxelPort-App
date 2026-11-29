@@ -35,11 +35,23 @@ main() {
     mv -f "$dir/.$NAME.new" "$dir/$NAME"
 
     say "Installed $("$dir/$NAME" --version) to $dir/$NAME"
+
+    # The short name, unless something else is already called that.
+    short=vp
+    existing="$(command -v vp 2>/dev/null || true)"
+    if [ -n "$existing" ] && [ "$existing" != "$dir/vp" ]; then
+        short="$NAME"
+        say "Not adding 'vp': you already have one at $existing"
+    elif [ -e "$dir/vp" ] && [ "$(readlink "$dir/vp" 2>/dev/null)" != "$NAME" ]; then
+        short="$NAME"
+        say "Not adding 'vp': $dir/vp is something else"
+    else
+        ln -sfn "$NAME" "$dir/vp"
+    fi
+
     case ":$PATH:" in
-        *":$dir:"*) say "Start it with:  $NAME" ;;
-        *) say "Start it with:  $dir/$NAME"
-           say "To type just '$NAME', add this line to ~/.profile and log in again:"
-           say "  export PATH=\"$dir:\$PATH\"" ;;
+        *":$dir:"*) say "Start it with:  $short" ;;
+        *) say "Start it with:  $short   (after logging out and in again, or now with:  export PATH=\"$dir:$PATH\")" ;;
     esac
 }
 
