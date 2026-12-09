@@ -17,9 +17,11 @@
 
 <p align="center">
   <a href="https://voxelport.in/guides/host-minecraft-server-android-phone"><img src="https://img.shields.io/badge/Download-Android-3DDC84?style=for-the-badge&logo=android&logoColor=black&labelColor=15120F" alt="Install the Android app" height="40" /></a>
+  <a href="https://github.com/VOXELPORT/VoxelPort-App/releases/latest/download/VoxelPort-Setup.exe"><img src="https://img.shields.io/badge/Download-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white&labelColor=15120F" alt="Download for Windows" height="40" /></a>
+  <a href="https://github.com/VOXELPORT/VoxelPort-App/releases/latest/download/VoxelPort-macOS.dmg"><img src="https://img.shields.io/badge/Download-macOS-E8E8E8?style=for-the-badge&logo=apple&logoColor=black&labelColor=15120F" alt="Download for macOS" height="40" /></a>
 </p>
 
-<p align="center"><sub>macOS coming soon · <a href="https://voxelport.in">voxelport.in</a></sub></p>
+<p align="center"><sub>macOS: Apple silicon and Intel, macOS 11+. Not code-signed yet: the first launch needs <b>Open Anyway</b> in System Settings › Privacy &amp; Security · <a href="https://voxelport.in">voxelport.in</a></sub></p>
 
 > [!IMPORTANT]
 > **VoxelPort has moved to a new app (2.0).** It is rebuilt on newer technology: about 3 MB instead of over 100 MB, does everything this app does, and is where every new feature goes.
@@ -28,7 +30,7 @@
 >
 > **Move in one click:** update this app to 1.18.0 and press **Update to the new VoxelPort**. It downloads and checks the new app, installs it, brings your servers, backups, VoxelPort ID, address and settings across, then removes this app. Your server folders and worlds are never touched, and if anything goes wrong this app and your data stay exactly as they are.
 >
-> **Or install it directly:** [VoxelPort-Setup.exe](https://github.com/VOXELPORT/VoxelPort-App/releases/latest/download/VoxelPort-Setup.exe) for Windows. You sign in with Discord once in the new app.
+> **Or install it directly:** [VoxelPort-Setup.exe](https://github.com/VOXELPORT/VoxelPort-App/releases/latest/download/VoxelPort-Setup.exe) for Windows, or [VoxelPort-macOS.dmg](https://github.com/VOXELPORT/VoxelPort-App/releases/latest/download/VoxelPort-macOS.dmg) for macOS. You sign in with Discord once in the new app.
 >
 > **Windows 11 Smart App Control:** the new app is not code-signed yet, so with Smart App Control on, Windows blocks its installer and there is no "Run anyway" button. To install it, switch Smart App Control off (Settings › Privacy & security › Windows Security › App & browser control › Smart App Control settings › Off); Windows cannot turn it back on later without reinstalling Windows. If you would rather not, keep using this app, which keeps working.
 
