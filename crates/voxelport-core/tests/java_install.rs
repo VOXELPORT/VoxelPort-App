@@ -82,7 +82,7 @@ fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
 fn sha(b: &[u8]) -> String { Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect() }
 
 fn good_zip() -> Vec<u8> {
-    zip_of(&[("jdk-21.0.4+7-jre/bin/java.exe", b"MZ fake"), ("jdk-21.0.4+7-jre/lib/modules", b"data"), ("jdk-21.0.4+7-jre/release", b"JAVA_VERSION=21")])
+    zip_of(&[(if cfg!(windows) { "jdk-21.0.4+7-jre/bin/java.exe" } else { "jdk-21.0.4+7-jre/bin/java" }, b"MZ fake"), ("jdk-21.0.4+7-jre/lib/modules", b"data"), ("jdk-21.0.4+7-jre/release", b"JAVA_VERSION=21")])
 }
 
 /// An Adoptium that serves `archive` at /jre.zip, advertising `checksum` for it.
@@ -119,7 +119,7 @@ fn installs_a_verified_jre_and_narrates_each_stage() {
     let seen = Mutex::new(Vec::new());
     let done = install_java(dir.path(), 21, &srv.source(10_000_000), &|p| seen.lock().unwrap().push(p)).unwrap();
     assert_eq!(done.major, 21);
-    assert!(done.java_path.is_file() && done.java_path.ends_with("temurin-21/bin/java.exe") || done.java_path.ends_with("temurin-21\\bin\\java.exe"), "{:?}", done.java_path);
+    assert!(done.java_path.is_file() && done.java_path.ends_with(std::path::Path::new("temurin-21").join("bin").join(if cfg!(windows) { "java.exe" } else { "java" })), "{:?}", done.java_path);
     assert_eq!(fs::read(dir.path().join("java/temurin-21/release")).unwrap(), b"JAVA_VERSION=21");
     let seen = seen.lock().unwrap();
     assert_eq!(seen.first(), Some(&Progress::Resolve));
@@ -167,8 +167,10 @@ fn a_missing_or_malformed_checksum_is_refused_before_downloading() {
 
 #[test]
 fn archive_entries_that_escape_the_folder_are_refused() {
-    for name in ["../evil.txt", "jdk/../../evil.txt", "/abs-evil.txt", "C:/evil.txt", "..\\evil.txt"] {
-        let archive = zip_of(&[("jdk/bin/java.exe", b"MZ"), (name, b"pwned")]);
+    // A drive letter and a backslash only mean something on Windows; elsewhere they are ordinary names that stay inside the folder.
+    let windows_only: &[&str] = if cfg!(windows) { &["C:/evil.txt", "..\\evil.txt"] } else { &[] };
+    for name in ["../evil.txt", "jdk/../../evil.txt", "/abs-evil.txt"].iter().chain(windows_only).copied() {
+        let archive = zip_of(&[(if cfg!(windows) { "jdk/bin/java.exe" } else { "jdk/bin/java" }, b"MZ"), (name, b"pwned")]);
         let srv = start_with(archive.clone(), sha(&archive));
         let dir = tempfile::tempdir().unwrap();
         let err = install_java(dir.path(), 21, &srv.source(10_000_000), &quiet).unwrap_err();
@@ -309,4 +311,17 @@ fn nothing_published_and_silly_versions_are_reported() {
         assert_eq!(install_java(dir.path(), bad, &srv.source(10_000_000), &quiet).unwrap_err(), "Invalid Java version requested.");
     }
     srv.close();
+}
+
+/// Downloads and unpacks a real Temurin 21 JRE for this computer from Adoptium (about 50 MB), then runs it. Not run with the
+/// others: `cargo test -p voxelport-core --test java_install real_adoptium -- --ignored`.
+#[test]
+#[ignore = "downloads a real Java from Adoptium"]
+fn real_adoptium_install_runs_java() {
+    let dir = tempfile::tempdir().unwrap();
+    let done = install_java(dir.path(), 21, &Source::adoptium(), &quiet).expect("install");
+    let out = std::process::Command::new(&done.java_path).arg("-version").output().expect("run java");
+    let banner = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && banner.contains("version \"21"), "{banner}");
+    assert!(!scratch_left(dir.path()));
 }

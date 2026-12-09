@@ -97,6 +97,17 @@ pub fn parse_java_banner(stderr: &str) -> Option<u32> {
 /// Runs `<java> -version` (with a time limit; Electron had none) and reports what it is. `java_path` is `"java"` for
 /// the PATH or an absolute path.
 pub async fn check_java(java_path: &str) -> JavaCheck {
+    // On macOS `java` on the PATH is Apple's /usr/bin/java stub: with no Java installed it pops up a "install a JDK" dialog
+    // instead of just failing. `java_home` answers the same question silently, so ask it first.
+    #[cfg(target_os = "macos")]
+    if java_path == "java" {
+        let has_jvm = tokio::process::Command::new("/usr/libexec/java_home")
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true)
+            .status().await.map(|s| s.success()).unwrap_or(false);
+        if !has_jvm {
+            return JavaCheck { found: false, major: None, raw: None };
+        }
+    }
     let mut cmd = tokio::process::Command::new(java_path);
     cmd.arg("-version").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true);
     #[cfg(windows)]
@@ -216,6 +227,8 @@ fn platform(source: &Source) -> Result<(String, String), String> {
     }
     let os = match std::env::consts::OS {
         "windows" => "windows",
+        "macos" => "mac",
+        "linux" => "linux",
         other => return Err(format!("Automatic Java install isn't available for {other} in this build.")),
     };
     let arch = match std::env::consts::ARCH {
@@ -243,10 +256,8 @@ struct Package {
 /// Picks the archive for this platform: a JRE if one is published, else a JDK.
 fn resolve_package(source: &Source, major: u32) -> Result<Package, String> {
     let (os, arch) = platform(source)?;
+    // Windows builds come as .zip; macOS and Linux as .tar.gz, unpacked by `extract_tar_gz`.
     let ext = if os == "windows" { ".zip" } else { ".tar.gz" };
-    if ext != ".zip" {
-        return Err(format!("Automatic Java install isn't available for {os} in this build."));
-    }
     for image_type in ["jre", "jdk"] {
         let url = format!("{}/{major}/hotspot?architecture={arch}&image_type={image_type}&os={os}&vendor=eclipse", source.api_base);
         let assets = fetcher(source).fetch_json(&url, MAX_API_BYTES)?;
@@ -303,6 +314,65 @@ pub fn extract_zip(archive: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Unpacks a `.tar.gz` Java archive (what Adoptium publishes for macOS and Linux) into `dest` with the same care as
+/// [`extract_zip`]: every path must stay inside `dest`, the entry count and unpacked size are capped, and only plain files,
+/// folders and *relative* symlinks that stay inside the archive are kept (a macOS JRE has a few, e.g. `Contents/MacOS/libjli.dylib`).
+pub fn extract_tar_gz(archive: &Path, dest: &Path) -> Result<(), String> {
+    let fail = |e: &dyn std::fmt::Display| format!("Could not unpack Java: {e}");
+    let gz = flate2::read::GzDecoder::new(std::io::BufReader::new(fs::File::open(archive).map_err(|e| fail(&e))?));
+    let mut tar = tar::Archive::new(gz);
+    tar.set_preserve_permissions(true);
+    tar.set_unpack_xattrs(false);
+    tar.set_overwrite(false);
+    let (mut count, mut written) = (0usize, 0u64);
+    for entry in tar.entries().map_err(|e| fail(&e))? {
+        let mut entry = entry.map_err(|e| fail(&e))?;
+        count += 1;
+        if count > MAX_ENTRIES {
+            return Err("Could not unpack Java: the archive has too many entries.".into());
+        }
+        let rel = entry.path().map_err(|e| fail(&e))?.into_owned();
+        let name = rel.display().to_string();
+        let normal: PathBuf = rel.components().filter(|c| !matches!(c, Component::CurDir)).collect();
+        if normal.as_os_str().is_empty() {
+            continue; // the archive's "./" root
+        }
+        if !normal.components().all(|c| matches!(c, Component::Normal(_))) {
+            return Err(format!("Could not unpack Java: unsafe path in the archive ({name})."));
+        }
+        match entry.header().entry_type() {
+            tar::EntryType::Directory | tar::EntryType::Regular | tar::EntryType::Continuous => {}
+            tar::EntryType::Symlink => {
+                let target = entry.link_name().map_err(|e| fail(&e))?.ok_or_else(|| format!("Could not unpack Java: a link with no target ({name})."))?;
+                // Resolve the target against the link's own folder, purely by name: it must not climb out of the archive.
+                let mut depth: i64 = normal.components().count() as i64 - 1;
+                for c in target.components() {
+                    match c {
+                        Component::Normal(_) => depth += 1,
+                        Component::CurDir => {}
+                        Component::ParentDir => depth -= 1,
+                        _ => return Err(format!("Could not unpack Java: the archive contains a link out of it ({name}).")),
+                    }
+                    if depth < 0 {
+                        return Err(format!("Could not unpack Java: the archive contains a link out of it ({name})."));
+                    }
+                }
+            }
+            tar::EntryType::XGlobalHeader | tar::EntryType::XHeader | tar::EntryType::GNULongName | tar::EntryType::GNULongLink => continue,
+            _ => return Err(format!("Could not unpack Java: unexpected entry in the archive ({name}).")),
+        }
+        written += entry.header().size().unwrap_or(0);
+        if written > MAX_UNPACKED_BYTES {
+            return Err("Could not unpack Java: the archive is far larger than a Java runtime.".into());
+        }
+        // `unpack_in` re-checks that the destination (after following any link already unpacked) is still inside `dest`.
+        if !entry.unpack_in(dest).map_err(|e| fail(&e))? {
+            return Err(format!("Could not unpack Java: unsafe path in the archive ({name})."));
+        }
+    }
+    Ok(())
+}
+
 /// Removes the folder when dropped, so a failed install leaves nothing behind.
 struct Scratch(PathBuf);
 impl Drop for Scratch {
@@ -340,7 +410,11 @@ pub fn install_java(user_data_dir: &Path, major: u32, source: &Source, on_progre
     on_progress(Progress::Extract);
     let unpacked = work.join("unpacked");
     fs::create_dir(&unpacked).map_err(|e| e.to_string())?;
-    extract_zip(&archive, &unpacked)?;
+    if pkg.name.ends_with(".tar.gz") {
+        extract_tar_gz(&archive, &unpacked)?;
+    } else {
+        extract_zip(&archive, &unpacked)?;
+    }
 
     // Archives hold a single top-level folder (e.g. jdk-21.0.4+7-jre).
     let top: Vec<PathBuf> = fs::read_dir(&unpacked).map_err(|e| e.to_string())?.flatten().filter(|e| !e.file_name().to_string_lossy().starts_with('.')).map(|e| e.path()).collect();
@@ -466,5 +540,74 @@ mod tests {
         for bad in ["http://github.com/x", "https://evil.example/x", "https://github.com.evil.example/x", "https://api.adoptium.net.evil.example/", "ftp://github.com/x", "not a url", "file:///C:/x"] {
             assert!(f.check_url(bad).is_err(), "{bad}");
         }
+    }
+
+    // ─── .tar.gz archives (macOS and Linux Java) ───
+
+    enum Item<'a> { File(&'a str, &'a [u8]), Link(&'a str, &'a str) }
+
+    /// A .tar.gz with names written straight into the header, so the tests can make entries `tar::Builder` itself would refuse.
+    fn tar_gz(items: &[Item]) -> Vec<u8> {
+        let mut b = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
+        for item in items {
+            let mut h = tar::Header::new_gnu();
+            let (name, body): (&str, &[u8]) = match item {
+                Item::File(n, data) => { h.set_entry_type(tar::EntryType::Regular); h.set_mode(0o755); h.set_size(data.len() as u64); (n, data) }
+                Item::Link(n, target) => { h.set_entry_type(tar::EntryType::Symlink); h.set_size(0); h.as_gnu_mut().unwrap().linkname[..target.len()].copy_from_slice(target.as_bytes()); (n, &[]) }
+            };
+            h.as_gnu_mut().unwrap().name[..name.len()].copy_from_slice(name.as_bytes());
+            h.set_cksum();
+            b.append(&h, body).unwrap();
+        }
+        b.into_inner().unwrap().finish().unwrap()
+    }
+
+    fn unpack(items: &[Item]) -> (tempfile::TempDir, Result<(), String>) {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("a.tar.gz");
+        fs::write(&archive, tar_gz(items)).unwrap();
+        let dest = dir.path().join("out");
+        fs::create_dir(&dest).unwrap();
+        let r = extract_tar_gz(&archive, &dest);
+        (dir, r)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_mac_style_jre_unpacks_with_its_inner_link_and_runnable_java() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, r) = unpack(&[
+            Item::File("jdk-21.0.5+11-jre/Contents/Home/bin/java", b"#!/bin/sh\n"),
+            Item::File("jdk-21.0.5+11-jre/Contents/Home/lib/libjli.dylib", b"lib"),
+            Item::Link("jdk-21.0.5+11-jre/Contents/MacOS/libjli.dylib", "../Home/lib/libjli.dylib"),
+        ]);
+        r.unwrap();
+        let root = dir.path().join("out").join("jdk-21.0.5+11-jre");
+        let java = java_executable_in(&root).expect("java under Contents/Home");
+        assert!(fs::metadata(&java).unwrap().permissions().mode() & 0o111 != 0, "java keeps its execute bit");
+        assert_eq!(fs::read(root.join("Contents/MacOS/libjli.dylib")).unwrap(), b"lib", "the inner link resolves");
+    }
+
+    #[test]
+    fn tar_entries_and_links_that_leave_the_folder_are_refused() {
+        for (what, items) in [
+            ("dot-dot path", vec![Item::File("../evil.txt", b"x")]),
+            ("deep dot-dot path", vec![Item::File("jdk/../../evil.txt", b"x")]),
+            ("link out", vec![Item::Link("jdk/out", "../../../etc")]),
+            ("absolute link", vec![Item::Link("jdk/abs", "/etc/passwd")]),
+            ("write through a link", vec![Item::Link("jdk/up", ".."), Item::Link("jdk/up2", "../.."), Item::File("jdk/up2/evil.txt", b"x")]),
+        ] {
+            let (dir, r) = unpack(&items);
+            assert!(r.is_err(), "{what} was accepted");
+            assert!(!dir.path().join("evil.txt").exists() && !dir.path().parent().unwrap().join("evil.txt").exists(), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_damaged_tar_gz_is_an_error_not_a_panic() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("a.tar.gz");
+        fs::write(&archive, b"not gzip at all").unwrap();
+        assert!(extract_tar_gz(&archive, dir.path()).is_err());
     }
 }

@@ -23,3 +23,11 @@ tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_System_SystemInformation", "Win32_Foundation", "Win32_Security_Cryptography", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Time", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_Storage_Packaging_Appx"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+# The device secret's key lives in the login Keychain; secrets themselves are sealed with AES-GCM (see secrets.rs).
+security-framework = "3"
+aes-gcm = "0.10"
+# Deleting a server folder moves it to the Trash (NSFileManager). Tauri already links objc2, so this adds little.
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSFileManager", "NSURL", "NSString", "NSError"] }

@@ -17,7 +17,15 @@ pub fn total_memory_mb() -> Option<u64> {
         let kb: u64 = text.lines().find(|l| l.starts_with("MemTotal:"))?.split_whitespace().nth(1)?.parse().ok()?;
         Some(kb / 1024)
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        let mut bytes: u64 = 0;
+        let mut len = std::mem::size_of::<u64>();
+        // SAFETY: hw.memsize is a 64-bit integer; `bytes` and `len` describe a buffer of exactly that size.
+        let rc = unsafe { libc::sysctlbyname(c"hw.memsize".as_ptr(), (&mut bytes as *mut u64).cast(), &mut len, std::ptr::null_mut(), 0) };
+        (rc == 0 && bytes > 0).then(|| bytes / (1024 * 1024))
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         None
     }
@@ -80,7 +88,18 @@ fn set_clipboard_native(text: &str) -> bool {
     }
 }
 
-#[cfg(not(windows))]
+/// macOS: `pbcopy`, fed on stdin (never a shell). UTF-8 is asked for explicitly: an app opened from the Finder has no LANG, and pbcopy
+/// would then read the bytes as Mac Roman.
+#[cfg(target_os = "macos")]
+fn set_clipboard_native(text: &str) -> bool {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let Ok(mut child) = Command::new("/usr/bin/pbcopy").env("LANG", "en_US.UTF-8").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else { return false };
+    let wrote = child.stdin.take().map(|mut s| s.write_all(text.as_bytes()).is_ok()).unwrap_or(false);
+    child.wait().map(|s| s.success()).unwrap_or(false) && wrote
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn set_clipboard_native(_text: &str) -> bool {
     false
 }
@@ -153,7 +172,28 @@ mod local_time {
     }
 }
 
-#[cfg(not(windows))]
+/// macOS: the C library's own time zone rules (`localtime_r` and `mktime`), so backup names carry the Mac's local time.
+#[cfg(target_os = "macos")]
+impl voxelport_core::backups::LocalTime for WindowsLocalTime {
+    fn parts_of(&self, ms: i64) -> voxelport_core::backups::Parts {
+        let secs = ms.div_euclid(1000) as libc::time_t;
+        // SAFETY: `tm` is a zeroed local that localtime_r fills; `secs` lives for the call.
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        if unsafe { libc::localtime_r(&secs, &mut tm) }.is_null() {
+            return voxelport_core::backups::Utc.parts_of(ms);
+        }
+        voxelport_core::backups::Parts { y: tm.tm_year + 1900, mo: (tm.tm_mon + 1) as u32, d: tm.tm_mday as u32, h: tm.tm_hour as u32, mi: tm.tm_min as u32, s: tm.tm_sec as u32 }
+    }
+    fn epoch_ms_of(&self, p: voxelport_core::backups::Parts) -> i64 {
+        // SAFETY: as above; tm_isdst = -1 lets mktime work out whether daylight saving applied at that moment.
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        (tm.tm_year, tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, tm.tm_isdst) = (p.y - 1900, p.mo as i32 - 1, p.d as i32, p.h as i32, p.mi as i32, p.s as i32, -1);
+        let t = unsafe { libc::mktime(&mut tm) };
+        if t == -1 { voxelport_core::backups::Utc.epoch_ms_of(p) } else { i64::from(t) * 1000 }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 impl voxelport_core::backups::LocalTime for WindowsLocalTime {
     fn parts_of(&self, ms: i64) -> voxelport_core::backups::Parts {
         voxelport_core::backups::Utc.parts_of(ms)
@@ -163,7 +203,7 @@ impl voxelport_core::backups::LocalTime for WindowsLocalTime {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(test, any(windows, target_os = "macos")))]
 mod local_time_tests {
     use super::*;
     use voxelport_core::backups::{LocalTime, Parts};

@@ -17,7 +17,11 @@ use crate::dialogs::{self, RemoveChoice};
 use crate::discord::say;
 use crate::{catalog, secrets, AppState};
 
+// Mojang's Bedrock Dedicated Server is fetched as the Windows build, so that type exists only there (there is no macOS build at all).
+#[cfg(windows)]
 const KNOWN_TYPES: &[&str] = &["vanilla", "paper", "fabric", "bedrock-server"];
+#[cfg(not(windows))]
+const KNOWN_TYPES: &[&str] = &["vanilla", "paper", "fabric"];
 
 /// The version services and the download client. A development build can point at a local test server
 /// (`VOXELPORT_MC_API=http://127.0.0.1:<port>`); a release build always uses the real ones.

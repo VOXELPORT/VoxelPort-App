@@ -144,7 +144,25 @@ fn read_process(pid: u32) -> Option<(f64, u64)> {
         let rss_kb: u64 = status.lines().find_map(|l| l.strip_prefix("VmRSS:"))?.split_whitespace().next()?.parse().ok()?;
         Some((ticks / 100.0, rss_kb / 1024)) // USER_HZ is 100 on every mainstream Linux build
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    #[allow(deprecated)] // libc marks the Mach timebase as "use the mach2 crate"; it is the same call
+    {
+        // SAFETY: proc_pidinfo fills at most `size` bytes of a zeroed, correctly sized proc_taskinfo; mach_timebase_info fills a local struct.
+        unsafe {
+            let mut info: libc::proc_taskinfo = std::mem::zeroed();
+            let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
+            if libc::proc_pidinfo(pid as libc::c_int, libc::PROC_PIDTASKINFO, 0, (&mut info as *mut libc::proc_taskinfo).cast(), size) != size {
+                return None; // gone (or not ours to read)
+            }
+            // CPU times are in Mach ticks: nanoseconds on Intel, not on Apple silicon, so scale by the timebase.
+            let mut tb = libc::mach_timebase_info { numer: 0, denom: 0 };
+            let ok = libc::mach_timebase_info(&mut tb) == 0 && tb.denom != 0;
+            let scale = if ok { f64::from(tb.numer) / f64::from(tb.denom) } else { 1.0 };
+            let cpu_ns = (info.pti_total_user + info.pti_total_system) as f64 * scale;
+            Some((cpu_ns / 1e9, info.pti_resident_size / (1024 * 1024)))
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = pid;
         None
@@ -273,7 +291,7 @@ mod tests {
         assert_eq!(cpu_percent(0.0, 1.0, Duration::ZERO, 4), 0.0);
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     #[test]
     fn the_operating_system_reports_this_process_and_none_for_one_that_does_not_exist() {
         let (cpu, mem) = read_process(std::process::id()).expect("this test's own process");
@@ -282,7 +300,7 @@ mod tests {
         assert!(read_process(u32::MAX - 7).is_none());
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     #[tokio::test]
     async fn the_monitor_reports_a_busy_process_and_stops_when_told() {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();

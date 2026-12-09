@@ -4782,13 +4782,16 @@ version = "2.0.2"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
+ "flate2",
  "futures-util",
  "getrandom 0.2.17",
+ "libc",
  "pbkdf2",
  "regex",
  "serde_json",
  "sha1",
  "sha2",
+ "tar",
  "tempfile",
  "tokio",
  "tokio-tungstenite",
@@ -4803,8 +4806,12 @@ dependencies = [
 name = "voxelport-tauri"
 version = "2.0.2"
 dependencies = [
+ "aes-gcm",
  "getrandom 0.2.17",
+ "libc",
+ "objc2-foundation",
  "rfd",
+ "security-framework",
  "serde",
  "serde_json",
  "tauri",
