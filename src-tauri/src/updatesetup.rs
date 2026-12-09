@@ -91,7 +91,13 @@ impl Backend for TauriBackend {
     fn install(&self) -> Result<(), String> {
         let update = self.0.found.lock().unwrap().clone().ok_or("There is no update to install.")?;
         let bytes = self.0.bytes.lock().unwrap().clone().ok_or("The update has not been downloaded.")?;
-        update.install(bytes).map_err(|e| e.to_string())
+        update.install(bytes).map_err(|e| e.to_string())?;
+        // On Windows the installer has already ended this app. On macOS the new .app is now in place of this one and nothing has
+        // ended it, so relaunch into the new version (the server and tunnel were stopped before this was called).
+        #[cfg(target_os = "macos")]
+        self.0.app.restart();
+        #[allow(unreachable_code)]
+        Ok(())
     }
 }
 
@@ -128,7 +134,7 @@ pub fn build(app: &tauri::AppHandle) -> Updater {
         Some("store")
     } else if cfg!(debug_assertions) && !overridden {
         Some("dev")
-    } else if !cfg!(windows) {
+    } else if !cfg!(any(windows, target_os = "macos")) {
         Some("platform")
     } else if pubkey.trim().is_empty() {
         Some("not-configured")

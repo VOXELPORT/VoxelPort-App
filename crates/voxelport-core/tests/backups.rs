@@ -151,6 +151,7 @@ fn a_world_only_backup_leaves_the_installed_jar_alone() {
 }
 
 #[test]
+#[cfg_attr(not(windows), ignore = "makes the failure with a read-only file, which only blocks replacing it on Windows")]
 fn a_jar_that_cannot_be_replaced_rolls_back_the_world_and_the_jar() {
     let s = fake("world", true);
     let b = make(&s);
@@ -465,6 +466,7 @@ fn both_worlds_are_in_the_copy_when_both_exist_and_each_comes_back_from_it() {
 }
 
 #[test]
+#[cfg_attr(not(windows), ignore = "makes the failure with a read-only file, which only blocks replacing it on Windows")]
 fn if_a_restore_fails_after_the_player_lists_were_replaced_they_are_put_back_as_they_were() {
     let s = fake("world", true);
     fs::write(s.server.join("whitelist.json"), "[\"from the backup\"]").unwrap();

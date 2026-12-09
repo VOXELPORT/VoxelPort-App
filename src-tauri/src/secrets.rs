@@ -96,7 +96,83 @@ impl voxelport_core::legacy_import::KeyUnprotect for ChromiumKeyUnprotect {
     }
 }
 
-#[cfg(not(windows))]
+/// macOS: secrets are sealed with AES-256-GCM under a random key that lives in the person's login Keychain (the same
+/// arrangement Electron's `safeStorage` uses on a Mac). The key is made on first use and never leaves the Keychain except
+/// into this process's memory. If the Keychain says no (the person pressed "Deny"), `decrypt` gives None and the core keeps
+/// the token file untouched for the next run, exactly as with a DPAPI failure on Windows.
+#[cfg(target_os = "macos")]
+mod mac {
+    use super::SecretBox;
+    use aes_gcm::aead::{Aead, KeyInit};
+    use aes_gcm::{Aes256Gcm, Key, Nonce};
+    use std::sync::Mutex;
+
+    const SERVICE: &str = "VoxelPort";
+    const ACCOUNT: &str = "device secret key v1";
+    /// What a sealed value starts with, so a blob from another scheme is never mistaken for one of these.
+    const MAGIC: &[u8] = b"vpk1";
+    const ERR_ITEM_NOT_FOUND: i32 = -25300;
+
+    #[derive(Default)]
+    pub struct Keychain {
+        key: Mutex<Option<[u8; 32]>>,
+    }
+
+    impl Keychain {
+        /// The key, read from (or on the very first run, made and put in) the Keychain. None when the Keychain refuses.
+        fn key(&self) -> Option<[u8; 32]> {
+            let mut cached = self.key.lock().unwrap();
+            if let Some(k) = *cached {
+                return Some(k);
+            }
+            let key = match security_framework::passwords::get_generic_password(SERVICE, ACCOUNT) {
+                Ok(bytes) => <[u8; 32]>::try_from(bytes.as_slice()).ok()?,
+                Err(e) if e.code() == ERR_ITEM_NOT_FOUND => {
+                    let mut k = [0u8; 32];
+                    getrandom::getrandom(&mut k).ok()?;
+                    security_framework::passwords::set_generic_password(SERVICE, ACCOUNT, &k).ok()?;
+                    k
+                }
+                Err(_) => return None,
+            };
+            *cached = Some(key);
+            Some(key)
+        }
+    }
+
+    impl SecretBox for Keychain {
+        fn available(&self) -> bool {
+            true
+        }
+        fn encrypt(&self, plain: &str) -> Option<Vec<u8>> {
+            let key = self.key()?;
+            let mut nonce = [0u8; 12];
+            getrandom::getrandom(&mut nonce).ok()?;
+            let sealed = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&key)).encrypt(Nonce::from_slice(&nonce), plain.as_bytes()).ok()?;
+            Some([MAGIC, &nonce, &sealed].concat())
+        }
+        fn decrypt(&self, cipher: &[u8]) -> Option<String> {
+            let rest = cipher.strip_prefix(MAGIC)?;
+            if rest.len() < 12 + 16 {
+                return None;
+            }
+            let (nonce, sealed) = rest.split_at(12);
+            let key = self.key()?;
+            let plain = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&key)).decrypt(Nonce::from_slice(nonce), sealed).ok()?;
+            String::from_utf8(plain).ok()
+        }
+    }
+
+    /// Opens `url` (a web address or a folder) with `/usr/bin/open`, passed as one argument and never through a shell.
+    pub fn open_url(url: &str) -> bool {
+        std::process::Command::new("/usr/bin/open").arg(url).stdin(std::process::Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub use mac::open_url;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn open_url(_url: &str) -> bool {
     false
 }
@@ -107,9 +183,31 @@ pub fn platform_secrets() -> std::sync::Arc<dyn SecretBox> {
     {
         std::sync::Arc::new(Dpapi)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        std::sync::Arc::new(mac::Keychain::default())
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         std::sync::Arc::new(voxelport_core::identity::NoSecretBox)
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod mac_tests {
+    use super::*;
+
+    /// Touches the real login Keychain (it makes the key item if there is none), so it is not run with the others:
+    /// `cargo test -p voxelport-tauri keychain -- --ignored`.
+    #[test]
+    #[ignore = "uses the real login Keychain"]
+    fn keychain_round_trips_and_does_not_store_plain_text() {
+        let k = mac::Keychain::default();
+        let enc = k.encrypt("vp_secret_value_12345").unwrap();
+        assert!(!String::from_utf8_lossy(&enc).contains("secret_value"));
+        assert_eq!(k.decrypt(&enc).as_deref(), Some("vp_secret_value_12345"));
+        assert_eq!(k.decrypt(b"vpk1 not a sealed blob at all......"), None);
+        assert_eq!(k.decrypt(b"not ours"), None);
     }
 }
 

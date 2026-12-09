@@ -171,7 +171,21 @@ pub fn move_to_recycle_bin(path: &Path) -> bool {
     code == 0 && op.fAnyOperationsAborted == 0 && !path.exists()
 }
 
-#[cfg(not(windows))]
+/// macOS: the Finder's Trash, through NSFileManager (it can be put back from the Trash). True only if it is really gone from where it was.
+#[cfg(target_os = "macos")]
+pub fn move_to_recycle_bin(path: &Path) -> bool {
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+    if !path.is_absolute() {
+        return false;
+    }
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    #[allow(unused_unsafe)]
+    // SAFETY: plain Foundation calls on objects made here; no out-pointer is asked for.
+    let moved = unsafe { NSFileManager::defaultManager().trashItemAtURL_resultingItemURL_error(&url, None) }.is_ok();
+    moved && !path.exists()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn move_to_recycle_bin(_path: &Path) -> bool {
     false
 }
