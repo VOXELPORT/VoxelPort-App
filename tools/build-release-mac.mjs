@@ -43,14 +43,19 @@ if (signUpdates) {
   const source = fs.readFileSync(path.join(repo, 'src-tauri', 'src', 'updatesetup.rs'), 'utf8');
   const pub = source.match(/pub const UPDATE_PUBLIC_KEY_MACOS: &str = "([^"]*)";/)?.[1];
   if (!pub || pub !== fs.readFileSync(`${keyFile}.pub`, 'utf8').trim()) throw new Error('UPDATE_PUBLIC_KEY_MACOS in src-tauri/src/updatesetup.rs is not the public half of the key in the key folder: updates signed now would be refused by the app.');
-  env.TAURI_SIGNING_PRIVATE_KEY_PATH = keyFile;
+  // The bundler's updater step reads only TAURI_SIGNING_PRIVATE_KEY (the key itself), not the _PATH variable, and
+  // `tauri signer sign` refuses both at once, so pass the key itself only.
+  delete env.TAURI_SIGNING_PRIVATE_KEY_PATH;
+  env.TAURI_SIGNING_PRIVATE_KEY = fs.readFileSync(keyFile, 'utf8').trim();
   env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = fs.readFileSync(passwordFile, 'utf8').trim();
 }
 
 const cli = path.join(repo, 'node_modules', '@tauri-apps', 'cli', 'tauri.js');
 const target = 'universal-apple-darwin';
 // The release config's Windows-only bits are ignored here; --bundles replaces its "nsis" target.
-const extra = JSON.stringify({ bundle: { createUpdaterArtifacts: signUpdates } });
+// The build checks its own update signature against the config pubkey (empty in tauri.conf.json, since the app sets its key in
+// updatesetup.rs, which overrides this at runtime), so give it the macOS public key for the build.
+const extra = JSON.stringify({ bundle: { createUpdaterArtifacts: signUpdates }, ...(signUpdates && { plugins: { updater: { pubkey: fs.readFileSync(`${keyFile}.pub`, "utf8").trim() } } }) });
 console.log(`Building VoxelPort ${version} for macOS (universal) …`);
 execFileSync(process.execPath, [cli, 'build', '--target', target, '--config', 'src-tauri/tauri.release.conf.json', '--config', extra, '--bundles', 'app,dmg'], { cwd: repo, env, stdio: 'inherit' });
 
