@@ -21,7 +21,9 @@ use crate::{dialogs, insights, AppState};
 
 /// The public half of the key that Windows release builds are signed with (`tauri signer generate`). While it is empty, release builds
 /// report `not-configured` and never install anything. The private half lives only with whoever signs releases (see BUILD_INSTRUCTIONS.md).
-pub const UPDATE_PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc3ODMwQzAwNzE0MDhENzUKUldSMWpVQnhBQXlEZDN4bmpCVW1nKzJmMHU3bzgzNmdYZFRabk9vQzRsL0pQWVFtMzdvZitpdjEK";
+/// This is the second Windows key (made 2026-12-10, minisign id E313C4E4D8AC5544): the first was lost, so Windows 2.0.2 and older are
+/// updated by hand once, to 2.0.3.
+pub const UPDATE_PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEUzMTNDNEU0RDhBQzU1NDQKUldSRVZhelk1TVFUNDBNN29XdGMwSDJkRXBoMVJjNzhJaDQ3RkFJQzFFcmZsa2R6QUhsclUxeVMK";
 /// The public half of the macOS update key, a key of its own (`~/.voxelport-update-signing-mac`, made 2026-12-10, minisign id
 /// 0F1FF3CF01C7B14C). Each platform's entry in latest.json carries its own signature, so the two keys sit side by side in one manifest.
 /// The macOS 2.0.2 app was built with the Windows key, so it cannot take an update signed with this one: it is updated by hand once.

@@ -184,10 +184,13 @@ It makes throwaway signing keys with the Tauri CLI, signs the stand-in installer
 
 ### Releasing an update
 
-The signing key exists: it was generated on 2026-11-08 into `%USERPROFILE%\.voxelport-update-signing\` (`update.key`, `update.key.password`, `update.key.pub`), readable only by this
+The signing key exists: it was generated on 2026-12-10 (minisign id E313C4E4D8AC5544) into `%USERPROFILE%\.voxelport-update-signing\` (`update.key`, `update.key.password`, `update.key.pub`), readable only by this
 Windows account, and its public half is `UPDATE_PUBLIC_KEY` in `src-tauri/src/updatesetup.rs`. **Back that folder up somewhere safe** (not the repository): whoever holds the private key
 can ship code to every installed copy, and **losing it means every installed copy has to be reinstalled by hand** (the app only accepts updates signed with it). If it is ever
 replaced, `UPDATE_PUBLIC_KEY` must change in the same release that people still on the old key can receive.
+
+The first Windows key (made 2026-11-08, minisign id 77830C0071408D75) was lost, so the 2.0.3 release carries the new public key and
+Windows copies on 2.0.2 or older are updated to 2.0.3 by hand once; automatic updates resume from there.
 
 This key signs Windows updates only. macOS updates have a key of their own (`~/.voxelport-update-signing-mac`, `UPDATE_PUBLIC_KEY_MACOS`); see MACOS.md.
 
