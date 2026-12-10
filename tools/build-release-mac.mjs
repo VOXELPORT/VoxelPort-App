@@ -11,8 +11,8 @@
 // Run on a Mac with Xcode's command line tools, Rust (with the aarch64-apple-darwin and x86_64-apple-darwin targets) and Node.
 // The app is not signed with an Apple Developer ID (ad-hoc only), so the first launch needs right-click > Open; see docs/MACOS.md.
 //
-// The update signing key is the same one the Windows build uses (default ~/.voxelport-update-signing: update.key,
-// update.key.password, update.key.pub). latest.json is merged, never replaced: the Windows entry comes from --merge, or else
+// The update signing key is the macOS one, separate from the Windows key (default ~/.voxelport-update-signing-mac: update.key,
+// update.key.password, update.key.pub; its public half is UPDATE_PUBLIC_KEY_MACOS in updatesetup.rs). latest.json is merged, never replaced: the Windows entry comes from --merge, or else
 // from the latest.json already attached to the GitHub release v<version>. Nothing is uploaded or published.
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -24,7 +24,7 @@ if (process.platform !== 'darwin') throw new Error('Run this on a Mac.');
 const repo = path.join(import.meta.dirname, '..');
 const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] : fallback; };
 const flag = (name) => process.argv.includes(name);
-const keyDir = arg('--key-dir', path.join(os.homedir(), '.voxelport-update-signing'));
+const keyDir = arg('--key-dir', path.join(os.homedir(), '.voxelport-update-signing-mac'));
 const github = arg('--repo', 'VOXELPORT/VoxelPort-App');
 const signUpdates = !flag('--no-update-signing');
 const keyFile = path.join(keyDir, 'update.key');
@@ -38,11 +38,11 @@ if (cargo !== version) throw new Error(`The version in Cargo.toml (${cargo}) and
 const env = { ...process.env };
 if (signUpdates) {
   if (!fs.existsSync(keyFile) || !fs.existsSync(passwordFile)) {
-    throw new Error(`No update signing key in ${keyDir}. Copy the folder over from the PC that builds the Windows release (the same key signs both),\nor pass --no-update-signing to build a Mac app that cannot update itself.`);
+    throw new Error(`No update signing key in ${keyDir}. Restore it from the backup (it is the macOS key, not the Windows one),\nor pass --no-update-signing to build a Mac app that cannot update itself.`);
   }
   const source = fs.readFileSync(path.join(repo, 'src-tauri', 'src', 'updatesetup.rs'), 'utf8');
-  const pub = source.match(/pub const UPDATE_PUBLIC_KEY: &str = "([^"]*)";/)?.[1];
-  if (!pub || pub !== fs.readFileSync(`${keyFile}.pub`, 'utf8').trim()) throw new Error('UPDATE_PUBLIC_KEY in src-tauri/src/updatesetup.rs is not the public half of the key in the key folder: updates signed now would be refused by the app.');
+  const pub = source.match(/pub const UPDATE_PUBLIC_KEY_MACOS: &str = "([^"]*)";/)?.[1];
+  if (!pub || pub !== fs.readFileSync(`${keyFile}.pub`, 'utf8').trim()) throw new Error('UPDATE_PUBLIC_KEY_MACOS in src-tauri/src/updatesetup.rs is not the public half of the key in the key folder: updates signed now would be refused by the app.');
   env.TAURI_SIGNING_PRIVATE_KEY_PATH = keyFile;
   env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = fs.readFileSync(passwordFile, 'utf8').trim();
 }

@@ -189,6 +189,8 @@ Windows account, and its public half is `UPDATE_PUBLIC_KEY` in `src-tauri/src/up
 can ship code to every installed copy, and **losing it means every installed copy has to be reinstalled by hand** (the app only accepts updates signed with it). If it is ever
 replaced, `UPDATE_PUBLIC_KEY` must change in the same release that people still on the old key can receive.
 
+This key signs Windows updates only. macOS updates have a key of their own (`~/.voxelport-update-signing-mac`, `UPDATE_PUBLIC_KEY_MACOS`); see MACOS.md.
+
 To publish a version:
 
 1. Set the version (see above), run `node tools/build-release.mjs` and `node tools/smoke-release.mjs ...`.

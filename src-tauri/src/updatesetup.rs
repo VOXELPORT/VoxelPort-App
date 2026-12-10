@@ -5,7 +5,7 @@
 //! What this build can do is decided once:
 //! - the Microsoft Store delivers updates there (and an in-app updater is not allowed), so a packaged build says `store`;
 //! - a development build says `dev` unless it is pointed at a test server (`VOXELPORT_UPDATE_URL` and `VOXELPORT_UPDATE_PUBKEY`);
-//! - anything but Windows says `platform` (only the Windows installer is built);
+//! - anything but Windows and macOS says `platform` (only those are built);
 //! - a build with no signing key says `not-configured`, because an update that cannot be verified is never installed.
 
 use std::sync::{Arc, Mutex};
@@ -19,9 +19,13 @@ use voxelport_core::updater::{Backend, BoxFut, Event, Updater};
 use crate::discord::say;
 use crate::{dialogs, insights, AppState};
 
-/// The public half of the key that release builds are signed with (`tauri signer generate`). While it is empty, release builds report
-/// `not-configured` and never install anything. The private half lives only with whoever signs releases (see BUILD_INSTRUCTIONS.md).
+/// The public half of the key that Windows release builds are signed with (`tauri signer generate`). While it is empty, release builds
+/// report `not-configured` and never install anything. The private half lives only with whoever signs releases (see BUILD_INSTRUCTIONS.md).
 pub const UPDATE_PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc3ODMwQzAwNzE0MDhENzUKUldSMWpVQnhBQXlEZDN4bmpCVW1nKzJmMHU3bzgzNmdYZFRabk9vQzRsL0pQWVFtMzdvZitpdjEK";
+/// The public half of the macOS update key, a key of its own (`~/.voxelport-update-signing-mac`, made 2026-12-10, minisign id
+/// 0F1FF3CF01C7B14C). Each platform's entry in latest.json carries its own signature, so the two keys sit side by side in one manifest.
+/// The macOS 2.0.2 app was built with the Windows key, so it cannot take an update signed with this one: it is updated by hand once.
+pub const UPDATE_PUBLIC_KEY_MACOS: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDBGMUZGM0NGMDFDN0IxNEMKUldSTXNjY0J6L01mRC9qUGlNRWpyVFl6bWtTUlpOUGI1dkdJczZGd2tGQ2lNNEcrWkpsOWZaZGkK";
 /// Where the update manifest (`latest.json`) is published: the latest release of the app's GitHub repository.
 const UPDATE_ENDPOINT: &str = "https://github.com/VOXELPORT/VoxelPort-App/releases/latest/download/latest.json";
 const FIRST_CHECK_AFTER: Duration = Duration::from_secs(10);
@@ -124,7 +128,8 @@ fn source() -> (String, String, bool) {
     if let (Ok(url), Ok(key)) = (std::env::var("VOXELPORT_UPDATE_URL"), std::env::var("VOXELPORT_UPDATE_PUBKEY")) {
         return (url, key, true);
     }
-    (UPDATE_ENDPOINT.to_string(), UPDATE_PUBLIC_KEY.to_string(), false)
+    let key = if cfg!(target_os = "macos") { UPDATE_PUBLIC_KEY_MACOS } else { UPDATE_PUBLIC_KEY };
+    (UPDATE_ENDPOINT.to_string(), key.to_string(), false)
 }
 
 /// Decides what this build can do and makes the updater for it.

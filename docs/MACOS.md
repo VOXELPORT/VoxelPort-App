@@ -40,7 +40,9 @@ node tools/build-release-mac.mjs
 ```
 
 `tools/build-release-mac.mjs` writes the disk image, the update bundle and a merged `latest.json` to `release-out-mac/`.
-It signs the update bundle with the same update key the Windows build uses (copy `~/.voxelport-update-signing` across from the
-PC that builds Windows releases). **Build Windows first**, attach its files to the release, then run the Mac script: it takes the
+It signs the update bundle with the macOS update key, which is separate from the Windows one: `~/.voxelport-update-signing-mac`
+(made 2026-12-10, minisign id 0F1FF3CF01C7B14C; its public half is `UPDATE_PUBLIC_KEY_MACOS` in `src-tauri/src/updatesetup.rs`).
+Back that folder up; losing it means every installed Mac copy has to be reinstalled by hand. The macOS 2.0.2 app was built with the
+Windows key, so it cannot take an update signed with the Mac key: people on 2.0.2 download 2.0.3 by hand once, and update themselves after that. **Build Windows first**, attach its files to the release, then run the Mac script: it takes the
 Windows entry from that release's `latest.json` and adds the two macOS entries, so one manifest serves every platform. Upload the
 merged `latest.json` in place of the Windows-only one.
