@@ -1,6 +1,6 @@
 # Checks only a person can do
 
-The automated runs (see [TEST_RESULTS.md](TEST_RESULTS.md)) answer every native dialog from a debug-only switch and use stand-ins for Discord, Mojang,
+The automated runs (`cargo test --workspace` and the `tools/e2e-*.mjs` runs) answer every native dialog from a debug-only switch and use stand-ins for Discord, Mojang,
 Modrinth and the relays. These are the things they cannot see. Do them on the **release** installer (`VoxelPort-Setup.exe`), on a PC that is not the
 development PC if you can, and write the result next to each line.
 
