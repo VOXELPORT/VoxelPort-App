@@ -4,3 +4,4 @@ src-tauri/gen/
 *.log
 reference/*/node_modules
 release-out/
+release-out-mac/

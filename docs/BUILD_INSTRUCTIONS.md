@@ -19,7 +19,6 @@ These read the pinned release in `reference/electron-v1.17.1/` and never touch `
 ```
 node tools/build-ui.js       # ui/, ui/tauri-bridge.js, src-tauri/src/channels.in
 node tools/gen-catalog.js    # src-tauri/src/catalog.json (types, templates, regions)
-node tools/gen-parity.js     # docs/FEATURE_PARITY.md
 ```
 
 ## Test
@@ -160,16 +159,6 @@ update manifest), as a person's copy would; it never signs in.
 **Do not run a VoxelPort installer by hand on a PC that has the Electron app without `/NS`:** it would replace that app's desktop shortcut (same name). It installs to
 `%LOCALAPPDATA%\VoxelPort` (the Electron app uses `%LOCALAPPDATA%\Programs\VoxelPort`) with its own uninstall entry, so the two can sit side by side, with separate data.
 
-## Benchmarks
-
-```
-node tools/bench.mjs "<label>" <debug-port> <runs> <exe> [args...]
-```
-
-Starts the app, waits for its page and `window.vp`, lets it sit 30 s, then samples the whole process tree (app plus
-web view or helper processes) for memory, and the CPU time used over the next 20 s. It only ends the process it
-started. See PERFORMANCE_COMPARISON.md for how the numbers were taken and what they do not show.
-
 ## Support, presence, voice chat, the error report and updates, end to end
 
 `tools/e2e-app.mjs` covers the one-copy lock, the Support screen, the copy buttons, Discord presence (against a stand-in Discord on a real named pipe), automatic voice chat and the error report (44 checks; same arguments as the install script, test folder `...\e2e-app`). It needs ports 8795 (stand-in website), 8797 and 8799 free on 127.0.0.1. The real clipboard, browser and Discord are not touched: development builds write the clipboard to a file (`VOXELPORT_TEST_CLIPBOARD_FILE`), skip opening a browser (`VOXELPORT_NO_BROWSER`) and refuse the real Discord (`VOXELPORT_DISCORD_PIPE`: unset means none, `system` means the real one, anything else is a pipe name to use).
@@ -201,6 +190,6 @@ To publish a version:
    `latest.json`, `VoxelPort_<version>_x64-setup.exe` and `VoxelPort-Setup.exe`. The app reads `releases/latest/download/latest.json`, and GitHub's "latest" **skips
    pre-releases**: a release marked "pre-release" is not offered as an update.
 3. That repository's latest release is also what the Electron app's updater reads (`latest.yml`); a release without it shows the Electron app nothing, which is harmless but means
-   Electron copies are not moved to this build by an update. They need a one-time reinstall (their data does not carry over automatically; see MIGRATION_PLAN.md).
+   Electron copies are not moved to this build by an update. They need a one-time reinstall; the app then offers to bring their data over (see ARCHITECTURE.md, "Bringing the previous app's data over").
 
 The signature is bound to the version (`--app-version`, done by the script) and the app refuses one that is not.
