@@ -1,4 +1,5 @@
 &[
+    "account:api",
     "addons:get",
     "addons:icon",
     "addons:install",
@@ -87,12 +88,6 @@
     "update:install",
     "update:state",
     "voice:state",
-    "webcontrol:get",
-    "webcontrol:inviteCreate",
-    "webcontrol:inviteList",
-    "webcontrol:inviteRemove",
-    "webcontrol:openDashboard",
-    "webcontrol:set",
     "whitelist:add",
     "whitelist:remove",
     "whitelist:setEnabled",

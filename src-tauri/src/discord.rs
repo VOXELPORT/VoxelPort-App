@@ -100,6 +100,8 @@ pub fn discord_state(state: &AppState) -> Value {
     o.insert("planName".into(), json!(snap.standing.as_ref().map(|s| s.plan_name.clone())));
     o.insert("inviteUrl".into(), json!(snap.config.as_ref().and_then(|c| c.invite_url.clone())));
     o.insert("discordName".into(), json!(snap.discord_name));
+    o.insert("avatar".into(), json!(snap.avatar));
+    o.insert("thisId".into(), json!(this_id));
     o.insert("linkError".into(), json!(state.link_error.lock().unwrap().clone()));
     // Only the last 4 characters of the backup's id are for showing, and whether it is this PC's own.
     o.insert("backup".into(), match snap.identity_backup {
@@ -116,8 +118,13 @@ pub fn emit_state(state: &AppState) {
 pub async fn refresh(state: &AppState) {
     state.account.refresh_config().await;
     state.account.refresh_status().await;
+    // Every successful check says again whether this device is linked to the account (it can change after sign-in: an
+    // imported or restored VoxelPort ID), so the reason it is not replaces whatever sign-in reported.
+    let snap = state.account.snapshot();
+    if snap.session && snap.status_error.is_none() {
+        *state.link_error.lock().unwrap() = snap.link_error;
+    }
     emit_state(state);
-    crate::webcontrol::sync(state);
 }
 
 /// Coming back to the window re-checks (at most once a minute), so a new plan, a changed rank or a removed account shows at once.
@@ -255,5 +262,50 @@ mod tests {
         assert_eq!(backup_failure("too_short")["error"], "Use at least 12 characters.");
         assert_eq!(backup_failure("unauthorized")["error"], "Please sign in with Discord again.");
         assert_eq!(backup_failure("weird")["error"], GENERIC_FAILURE);
+    }
+}
+
+/// The account calls the Account screen may make with the app session: the same short list the accounts service accepts
+/// from an app (reading the account, unlinking a PC, addresses, plan payments, profile and alerts). Anything else is refused
+/// here, before it leaves the app. Only the path is checked against the list; the body is passed on as JSON.
+pub fn allowed_account_call(method: &str, path: &str) -> Option<&'static str> {
+    let seg = |p: &str| !p.is_empty() && p.len() <= 80 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.');
+    let parts: Vec<&str> = path.strip_prefix("/api/")?.split('/').collect();
+    let ok = match (method, parts.as_slice()) {
+        ("GET", ["me"]) | ("GET", ["plans"]) => true,
+        ("DELETE", ["servers", id]) | ("DELETE", ["addresses", id]) | ("DELETE", ["payments", id]) => seg(id),
+        ("POST", ["addresses"]) | ("POST", ["payments", "request"]) | ("POST", ["profile"]) | ("POST", ["alerts"]) | ("POST", ["alerts", "test"]) => true,
+        ("POST", ["subscription", "cancel"]) | ("POST", ["subscription", "resume"]) => true,
+        _ => false,
+    };
+    if !ok {
+        return None;
+    }
+    Some(match method { "GET" => "GET", "DELETE" => "DELETE", _ => "POST" })
+}
+
+pub async fn account_api(state: &AppState, method: &str, path: &str, body: Option<Value>) -> Value {
+    let Some(m) = allowed_account_call(method, path) else { return json!({ "ok": false, "status": 403, "error": "Not allowed." }) };
+    let r = state.account.request(m, path, if m == "GET" { None } else { Some(body.unwrap_or_else(|| json!({}))) }, std::time::Duration::from_secs(15)).await;
+    if r.status == 401 {
+        emit_state(state);
+    }
+    let error = if r.ok { None } else { r.json["error"].as_str().map(str::to_string).or_else(|| Some(if r.status == 0 { "VoxelPort's account service can't be reached right now.".into() } else { format!("Something went wrong ({}).", r.status) })) };
+    json!({ "ok": r.ok, "status": r.status, "data": r.json, "error": error })
+}
+
+#[cfg(test)]
+mod account_call_tests {
+    use super::allowed_account_call;
+    #[test]
+    fn only_the_account_routes_are_allowed() {
+        assert_eq!(allowed_account_call("GET", "/api/me"), Some("GET"));
+        assert_eq!(allowed_account_call("DELETE", "/api/servers/abc123"), Some("DELETE"));
+        assert_eq!(allowed_account_call("POST", "/api/payments/request"), Some("POST"));
+        assert_eq!(allowed_account_call("GET", "/api/admin/overview"), None);
+        assert_eq!(allowed_account_call("DELETE", "/api/servers/../admin"), None);
+        assert_eq!(allowed_account_call("DELETE", "/api/servers/a/b"), None);
+        assert_eq!(allowed_account_call("POST", "/api/me"), None);
+        assert_eq!(allowed_account_call("GET", "https://evil/api/me"), None);
     }
 }

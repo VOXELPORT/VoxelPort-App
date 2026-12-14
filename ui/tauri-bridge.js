@@ -31,6 +31,7 @@
     'app:state',
     'update:available',
     'update:downloaded',
+    'update:auto',
     'update:error',
     'tunnel:name',
     'tunnel:nameError',
@@ -42,7 +43,6 @@
     'tunnel:region',
     'tunnel:notice',
     'backup:progress',
-    'webcontrol:event',
   ]);
 
   window.vp = {
@@ -58,6 +58,7 @@
   discordCancel: () => call('discord:cancel'),
   discordRecheck: () => call('discord:recheck'),
   discordSignOut: () => call('discord:signOut'),
+  accountApi: (method, path, body) => call('account:api', { method, path, body }),
   discordOpenInvite: () => call('discord:openInvite'),
   identitySave: (passphrase) => call('identity:save', passphrase),
   identityRestore: (passphrase) => call('identity:restore', passphrase),
@@ -207,10 +208,4 @@
     dismiss: () => call('legacy:dismiss'),
   };
   // Added by this build: web control (testers only; the backend answers available:false unless the app was started for it).
-  window.vp.webControlGet = () => call('webcontrol:get');
-  window.vp.webControlSet = (opts) => call('webcontrol:set', opts);
-  window.vp.webControlInvites = () => call('webcontrol:inviteList');
-  window.vp.webControlInviteCreate = (opts) => call('webcontrol:inviteCreate', opts);
-  window.vp.webControlInviteRemove = (id) => call('webcontrol:inviteRemove', { id });
-  window.vp.webControlOpenDashboard = () => call('webcontrol:openDashboard');
 })();

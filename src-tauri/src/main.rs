@@ -18,7 +18,6 @@ mod sleepservice;
 mod sys;
 mod tunnelsetup;
 mod updatesetup;
-mod webcontrol;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32};
@@ -89,8 +88,6 @@ pub struct AppState {
     /// Finding, downloading and (when asked) installing a newer version of the app.
     pub updater: voxelport_core::updater::Updater,
     pub backups: backupservice::Backups,
-    /// Web control (testers only): friends press Start or Stop on the accounts site.
-    pub webcontrol: webcontrol::Control,
     pub tunnels: tunnelsetup::TunnelState,
     /// How many players are on the running server.
     pub players: AtomicU32,
@@ -98,6 +95,8 @@ pub struct AppState {
     pub closing: AtomicBool,
     /// Set while a Java install runs before a start: the screens see the server as "starting".
     pub preparing_java: AtomicBool,
+    /// How many long jobs (installs, imports, version changes) are running: an automatic update waits for none.
+    pub long_jobs: AtomicU32,
     pub java_watch: Mutex<Option<JavaWatch>>,
     pub java_lock: tokio::sync::Mutex<()>,
     pub last_refresh: Mutex<Option<Instant>>,
@@ -246,9 +245,9 @@ fn main() {
                     )
                 },
                 backups: backupservice::Backups::default(),
-                webcontrol: webcontrol::Control::default(),
                 tunnels: tunnelsetup::TunnelState::default(),
                 players: AtomicU32::new(0),
+                long_jobs: AtomicU32::new(0),
                 closing: AtomicBool::new(false),
                 preparing_java: AtomicBool::new(false),
                 java_watch: Mutex::new(None),
@@ -284,7 +283,10 @@ fn main() {
             appmisc::watch_output(app.handle());
             // Updates: a check shortly after start, then every few hours.
             let handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move { updatesetup::start(&handle.state::<AppState>()) });
+            tauri::async_runtime::spawn(async move {
+                updatesetup::start(&handle.state::<AppState>());
+                updatesetup::auto_install(handle).await;
+            });
             // Presence follows the saved choice (on unless the person turned it off).
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -336,7 +338,6 @@ fn main() {
                 let server = window.state::<AppState>().server.clone();
                 window.state::<AppState>().closing.store(true, std::sync::atomic::Ordering::SeqCst);
                 window.state::<AppState>().tunnels.stop_all();
-                window.state::<AppState>().webcontrol.stop();
                 if server.is_running() {
                     api.prevent_close();
                     let app = window.app_handle().clone();
