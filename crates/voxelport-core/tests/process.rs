@@ -146,7 +146,12 @@ async fn a_flood_of_output_is_bounded_and_the_server_still_stops() {
     until(&mut rx, 10, |e| *e == Event::Status(Status::Online)).await;
     // Nobody reads the events while 200k lines go by.
     p.send_command("flood 200000").await;
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    // Draining while the producer is still writing counts newly delivered lines as backlog.
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !p.recent_logs().iter().any(|line| line.ends_with("spam line 199999")) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.expect("the fake server did not finish the flood");
     assert!(p.recent_logs().len() <= 1000, "the buffer is bounded");
     p.stop().await;
     // Draining afterwards finds a bounded backlog, and the exit still arrives.

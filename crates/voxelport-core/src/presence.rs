@@ -91,6 +91,8 @@ pub fn build_activity(info: &PresenceInfo, started_at: u64) -> Value {
     let kind = match info.server_type.as_str() {
         "paper" => "Paper",
         "fabric" => "Fabric",
+        "forge" => "Forge",
+        "neoforge" => "NeoForge",
         "vanilla" => "Vanilla",
         "bedrock-server" => "Bedrock",
         _ => "Minecraft",
@@ -328,7 +330,7 @@ mod tests {
         assert_eq!(build_activity(&info(0), 0)["state"], "0 players online");
         assert_eq!(build_activity(&info(1_000_000), 0)["state"], "9999 players online");
         let odd = build_activity(&PresenceInfo { server_type: "forge".into(), version: "1.20<script>.1 \u{1F600}".into(), players: 2 }, 0);
-        assert_eq!(odd["details"], "Hosting a Minecraft 1.20script.1  server");
+        assert_eq!(odd["details"], "Hosting a Forge 1.20script.1  server");
         assert_eq!(build_activity(&PresenceInfo { server_type: "fabric".into(), version: String::new(), players: 0 }, 0)["details"], "Hosting a Fabric server");
         assert_eq!(build_activity(&PresenceInfo { server_type: "vanilla".into(), version: "x".repeat(50), players: 0 }, 0)["details"].as_str().unwrap().len(), "Hosting a Vanilla ".len() + 20 + " server".len());
     }

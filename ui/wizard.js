@@ -86,6 +86,7 @@ async function selectType(type, btn, { keepTemplate = false } = {}) {
   typeGrid.querySelectorAll('.mode-card').forEach((el) => el.classList.remove('selected'));
   btn.classList.add('selected');
   wizardState.type = type;
+  $('loaderHint').hidden = !['forge', 'neoforge'].includes(type);
   // Picking a different type by hand drops a template made for another type.
   const tpl = templates.find((t) => t.id === wizardState.templateId);
   if (!keepTemplate && tpl && tpl.type !== type) {
@@ -271,7 +272,7 @@ window.vp.on('install:progress', (p) => {
       : window.t('Downloading…');
   } else if (p.phase === 'verifying') {
     installFill.style.width = '100%';
-    installText.textContent = window.t('Checking the download…');
+    installText.textContent = ['forge', 'neoforge'].includes(wizardState.type) ? window.t('Running the server installer…') : window.t('Checking the download…');
   } else if (p.phase === 'cracked') {
     installFill.style.width = '100%';
     installText.textContent = window.t('Setting up player passwords and skins…');

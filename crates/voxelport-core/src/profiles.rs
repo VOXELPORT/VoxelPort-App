@@ -31,7 +31,7 @@ pub fn is_valid(p: &Value) -> bool {
 
     let ok_core = field("id").and_then(Value::as_str).is_some_and(|s| !s.is_empty())
         && field("name").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty())
-        && field("type").and_then(Value::as_str).is_some_and(|t| matches!(t, "vanilla" | "paper" | "fabric" | "bedrock-server"))
+        && field("type").and_then(Value::as_str).is_some_and(|t| matches!(t, "vanilla" | "paper" | "fabric" | "forge" | "neoforge" | "bedrock-server"))
         && field("version").and_then(Value::as_str).is_some_and(|s| !s.is_empty())
         && field("serverDir").and_then(Value::as_str).is_some_and(|s| Path::new(s).is_absolute())
         && field("port").is_some_and(|v| int_in(v, 1, 65535));
@@ -324,7 +324,7 @@ mod tests {
     #[test]
     fn a_complete_profile_is_valid_and_broken_ones_are_not() {
         assert!(is_valid(&good()));
-        let cases: Vec<(&str, Value)> = vec![("type", json!("forge")), ("port", json!(0)), ("port", json!(70000)), ("minRamMb", json!(100)), ("maxRamMb", json!(512)), ("serverDir", json!("relative/path")), ("name", json!("   ")), ("id", json!(""))];
+        let cases: Vec<(&str, Value)> = vec![("type", json!("unknown")), ("port", json!(0)), ("port", json!(70000)), ("minRamMb", json!(100)), ("maxRamMb", json!(512)), ("serverDir", json!("relative/path")), ("name", json!("   ")), ("id", json!(""))];
         for (key, bad) in cases {
             let mut p = good();
             p[key] = bad.clone();
@@ -381,7 +381,7 @@ mod tests {
     #[test]
     fn invalid_input_is_refused_and_nothing_is_stored() {
         let d = tmp();
-        for (k, bad) in [("type", json!("forge")), ("port", json!("abc")), ("port", json!(0)), ("serverDir", json!("rel")), ("minRamMb", json!(10))] {
+        for (k, bad) in [("type", json!("unknown")), ("port", json!("abc")), ("port", json!(0)), ("serverDir", json!("rel")), ("minRamMb", json!(10))] {
             let mut i = input("X");
             i[k] = bad.clone();
             assert_eq!(create(d.path(), &i).unwrap_err(), "Invalid server profile.", "{k}={bad}");

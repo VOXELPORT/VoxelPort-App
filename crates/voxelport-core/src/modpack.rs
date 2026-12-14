@@ -2,14 +2,13 @@
 //!
 //! A `.mrpack` is a ZIP whose `modrinth.index.json` lists each file with a download URL, a SHA-512, and an `env` saying whether
 //! it belongs on the client, the server, or both. Only the files marked for the server (or required on both) are downloaded,
-//! each verified against its SHA-512 and only from Modrinth's own hosts, into the Fabric server's `mods/` folder. Client-only
+//! each verified against its SHA-512 and only from Modrinth's own hosts, into the server's `mods/` folder. Client-only
 //! mods (shaders, minimaps, key-binds) are skipped and reported so the person understands why their pack looks smaller.
 //!
 //! Everything inside the pack is untrusted: the manifest is size-limited and strictly validated, file paths are kept inside
 //! `mods/` or `config/`, and nothing is downloaded from a host that is not on the allow-list.
 //!
-//! Forge and NeoForge packs are refused with a clear message, because the app has no Forge/NeoForge server installer. Quilt
-//! packs install on Fabric (Quilt loads Fabric mods), which is how most of them are meant to run.
+//! Quilt packs use Fabric. Forge and NeoForge packs pin their installer build.
 
 use std::fs;
 use std::io::Read;
@@ -56,6 +55,8 @@ pub struct Plan {
     pub name: String,
     pub minecraft: String,
     pub quilt: bool,
+    pub server_type: String,
+    pub loader_version: String,
     pub downloads: Vec<Download>,
     pub skipped: Vec<Skipped>,
 }
@@ -79,21 +80,23 @@ pub fn is_safe_rel(rel: &str) -> bool {
         && rel.split('/').all(|seg| !seg.is_empty() && seg != "." && seg.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b' ' | b'.' | b'+' | b'(' | b')' | b'[' | b']' | b'-')))
 }
 
-/// The Minecraft version and loader a parsed manifest asks for, or an error if it is not a Fabric pack we can run.
+fn loader_key(deps: &Value) -> Option<&'static str> {
+    ["forge", "neoforge", "fabric-loader", "quilt-loader"].into_iter()
+        .find(|k| !deps[*k].is_null() && deps[*k] != "" && deps[*k] != false)
+}
+
+/// The Minecraft version and whether this pack uses Quilt.
 pub fn read_dependencies(deps: &Value) -> Result<(String, bool), ModpackError> {
     if !deps.is_object() {
         return Err(err("bad-pack", "This modpack has no version information."));
     }
     let mc = deps["minecraft"].as_str().filter(|m| is_tame_version(m)).ok_or_else(|| err("bad-pack", "This modpack does not say which Minecraft version it needs."))?;
-    let present = |k: &str| !(deps[k].is_null() || deps[k] == "" || deps[k] == false);
-    if present("forge") || present("neoforge") {
-        return Err(err("forge", "This is a Forge or NeoForge modpack. VoxelPort can host Fabric modpacks; Forge isn’t supported yet."));
+
+    let key = loader_key(deps);
+    if !key.and_then(|k| deps[k].as_str()).is_some_and(is_tame_version) {
+        return Err(err("not-fabric", "VoxelPort can host Fabric, Quilt, Forge and NeoForge modpacks. This one needs a loader it doesn’t support."));
     }
-    let loader = if present("fabric-loader") { &deps["fabric-loader"] } else { &deps["quilt-loader"] };
-    if !loader.as_str().is_some_and(is_tame_version) {
-        return Err(err("not-fabric", "VoxelPort can host Fabric (and Quilt) modpacks. This one needs a loader it doesn’t support."));
-    }
-    Ok((mc.to_string(), present("quilt-loader")))
+    Ok((mc.to_string(), key == Some("quilt-loader")))
 }
 
 /// True when a file's env marks it as wanted on the server. "required" and "optional" both go on the server; only
@@ -171,7 +174,10 @@ pub fn plan_from_manifest(index: &Value) -> Result<Plan, ModpackError> {
     let name: String = index["name"].as_str().map(|n| n.chars().filter(|c| !c.is_control()).collect::<String>().trim().chars().take(80).collect()).unwrap_or_default();
     let (minecraft, quilt) = read_dependencies(&index["dependencies"])?;
     let (downloads, skipped) = plan_files(&index["files"])?;
-    Ok(Plan { name, minecraft, quilt, downloads, skipped })
+    let key = loader_key(&index["dependencies"]).expect("validated loader");
+    let server_type = match key { "forge" | "neoforge" => key, _ => "fabric" }.to_string();
+    let loader_version = index["dependencies"][key].as_str().unwrap().to_string();
+    Ok(Plan { name, minecraft, quilt, server_type, loader_version, downloads, skipped })
 }
 
 // ─── File side: read the .mrpack, run the plan, copy config overrides ───
@@ -249,7 +255,7 @@ pub fn copy_overrides(file: &Path, server_dir: &Path) -> Result<usize, ModpackEr
 }
 
 /// Downloads every planned server mod into `server_dir`, verified by SHA-512, then copies the pack's config overrides. The
-/// Fabric server jar itself is installed by the caller (it knows the version from the plan). `on_progress` gets
+/// server software itself is installed by the caller (it knows the version from the plan). `on_progress` gets
 /// `{ stage: "download", name, index, total }`, then `{ stage: "config" }`, then `{ stage: "done" }`.
 pub fn install_mods(fetcher: &Fetcher, file: &Path, server_dir: &Path, plan: &Plan, on_progress: &dyn Fn(Value)) -> Result<usize, ModpackError> {
     check_mrpack_path(file)?;
@@ -286,11 +292,11 @@ mod tests {
     }
 
     #[test]
-    fn fabric_and_quilt_packs_are_accepted_and_forge_is_refused_with_its_own_code() {
+    fn accepts_supported_mod_loaders() {
         assert_eq!(read_dependencies(&json!({ "minecraft": "1.21.4", "fabric-loader": "0.16.9" })).unwrap(), ("1.21.4".into(), false));
         assert_eq!(read_dependencies(&json!({ "minecraft": "1.21.4", "quilt-loader": "0.26.0" })).unwrap(), ("1.21.4".into(), true));
-        assert_eq!(read_dependencies(&json!({ "minecraft": "1.20.1", "forge": "47.2.0" })).unwrap_err().code, "forge");
-        assert_eq!(read_dependencies(&json!({ "minecraft": "1.21.1", "neoforge": "21.1.1" })).unwrap_err().code, "forge");
+        assert_eq!(read_dependencies(&json!({ "minecraft": "1.20.1", "forge": "47.2.0" })).unwrap(), ("1.20.1".into(), false));
+        assert_eq!(read_dependencies(&json!({ "minecraft": "1.21.1", "neoforge": "21.1.1" })).unwrap(), ("1.21.1".into(), false));
         assert_eq!(read_dependencies(&json!({ "minecraft": "1.21.4" })).unwrap_err().code, "not-fabric");
         assert_eq!(read_dependencies(&json!({ "fabric-loader": "0.16.9" })).unwrap_err().code, "bad-pack");
         assert_eq!(read_dependencies(&json!({ "minecraft": "1.21 4", "fabric-loader": "1" })).unwrap_err().code, "bad-pack");
@@ -357,6 +363,12 @@ mod tests {
         let ok = json!({ "formatVersion": 1, "game": "minecraft", "name": "  My\u{7} Pack \n", "dependencies": { "minecraft": "1.21.4", "fabric-loader": "0.16.9" }, "files": [] });
         let plan = plan_from_manifest(&ok).unwrap();
         assert_eq!((plan.name.as_str(), plan.minecraft.as_str(), plan.quilt), ("My Pack", "1.21.4", false));
+        for (ty, build) in [("forge", "54.0.1"), ("neoforge", "21.4.1-beta")] {
+            let mut pack = ok.clone();
+            pack["dependencies"] = json!({"minecraft": "1.21.4", (ty): build});
+            let plan = plan_from_manifest(&pack).unwrap();
+            assert_eq!((plan.server_type.as_str(), plan.loader_version.as_str()), (ty, build));
+        }
         for (bad, code) in [
             (json!({ "game": "terraria", "dependencies": ok["dependencies"], "files": [] }), "bad-pack"),
             (json!({ "formatVersion": 2, "dependencies": ok["dependencies"], "files": [] }), "bad-pack"),

@@ -115,6 +115,7 @@ pub fn resolve_bedrock_jars(s: &Sources, server_type: &str, mc: &str) -> Result<
             }
             Ok(out)
         }
+        "forge" | "neoforge" => Err("VoxelPort does not offer Geyser for Forge or NeoForge. Use Paper or Fabric.".into()),
         _ => Err("Bedrock players need a Paper or Fabric server — Vanilla can't run Geyser.".into()),
     }
 }

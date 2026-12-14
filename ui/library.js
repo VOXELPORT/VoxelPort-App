@@ -60,7 +60,7 @@ function renderCards() {
     const icon = document.createElement('div');
     icon.className = 'server-card-icon';
     icon.dataset.type = profile.type;
-    icon.textContent = ({ paper: 'P', fabric: 'F', vanilla: 'V', 'bedrock-server': 'B' })[profile.type] || 'M';
+    icon.textContent = ({ paper: 'P', fabric: 'F', forge: 'Fo', neoforge: 'N', vanilla: 'V', 'bedrock-server': 'B' })[profile.type] || 'M';
     icon.setAttribute('aria-hidden', 'true');
 
     const info = document.createElement('div');

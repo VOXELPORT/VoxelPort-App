@@ -146,3 +146,37 @@ pub fn on_exit(app: &tauri::AppHandle, code: Option<i32>) {
         }
     });
 }
+
+// Older mod loaders can fail on newer JVMs even when Minecraft itself would run.
+pub async fn resolve_server(state: &AppState, ty: &str, version: Option<&str>, minimum: u32) -> Resolved {
+    let mut java = resolve(state, version, minimum).await;
+    if matches!(ty, "forge" | "neoforge") && java.check.major != Some(java.required) {
+        // A newer managed JVM may have hidden a matching system installation.
+        if java.managed {
+            let system = check_java("java").await;
+            if system.found && system.major == Some(java.required) {
+                return Resolved { check: system, required: java.required, satisfied: true, java_path: None, managed: false };
+            }
+        }
+        java.satisfied = false;
+    }
+    java
+}
+
+pub async fn installer_java(state: &AppState, ty: &str, version: &str) -> Result<PathBuf, String> {
+    if !matches!(ty, "forge" | "neoforge") {
+        return Ok("java".into());
+    }
+    if ty == "forge" && required_java_major(version) < 16 {
+        return Err("Legacy Forge servers are unsupported. Choose Minecraft 1.17 or newer.".into());
+    }
+    let mut java = resolve_server(state, ty, Some(version), 0).await;
+    if !java.satisfied {
+        install_once(state, java.required, |_| {}).await?;
+        java = resolve_server(state, ty, Some(version), 0).await;
+        if !java.satisfied {
+            return Err(format!("Could not start Java {}.", java.required));
+        }
+    }
+    Ok(java.java_path.unwrap_or_else(|| "java".into()))
+}

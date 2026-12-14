@@ -239,7 +239,8 @@ pub async fn start_profile(state: &AppState, id: &str, retried: bool) -> Result<
     // server, fetch the right one first (the screens see "starting" meanwhile).
     let min_major = profile["javaMajor"].as_u64().unwrap_or(0) as u32;
     let version = profile["version"].as_str();
-    let mut java = javasetup::resolve(state, version, min_major).await;
+    let server_type = profile["type"].as_str().unwrap_or_default();
+    let mut java = javasetup::resolve_server(state, server_type, version, min_major).await;
     if !java.satisfied {
         state.preparing_java.store(true, Ordering::SeqCst);
         emit_app_state(state);
@@ -252,7 +253,7 @@ pub async fn start_profile(state: &AppState, id: &str, retried: bool) -> Result<
         let required = java.required;
         let mut failure = installed.err();
         if failure.is_none() {
-            java = javasetup::resolve(state, version, min_major).await;
+            java = javasetup::resolve_server(state, server_type, version, min_major).await;
             if !java.satisfied {
                 failure = Some("it did not start".to_string());
             }
@@ -278,6 +279,13 @@ pub async fn start_profile(state: &AppState, id: &str, retried: bool) -> Result<
         },
         retried,
     );
+    if let Some(ty @ ("forge" | "neoforge")) = profile["type"].as_str() {
+        let build = profile["build"].as_str().unwrap_or_default();
+        if let Err(error) = voxelport_core::server_install::forge_args(&cfg.server_dir, ty, build) {
+            return Ok(json!({ "ok": false, "error": error }));
+        }
+        cfg.loader = Some((ty.into(), build.into()));
+    }
     cfg.java_path = java.java_path;
     cfg.bedrock = tunnelsetup::bedrock_for_start(state, &profile);
     // If this start is the restart that the voice status asked for, say that voice chat is now active.

@@ -773,7 +773,7 @@ pub fn restore_backup(o: &RestoreOptions, on_progress: &dyn Fn(Progress)) -> Res
     let version_ok = |v: &str| (1..=80).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-'));
     let has_jar = meta["serverFiles"].as_array().is_some_and(|a| a.iter().any(|f| f == SERVER_JAR));
     let restored_server = match (has_jar, meta["serverType"].as_str(), meta["version"].as_str()) {
-        (true, Some(t @ ("vanilla" | "paper" | "fabric")), Some(v)) if version_ok(v) => Some((t.to_string(), v.to_string())),
+        (true, Some(t @ ("vanilla" | "paper" | "fabric" | "forge" | "neoforge")), Some(v)) if version_ok(v) => Some((t.to_string(), v.to_string())),
         _ => None,
     };
     Ok(Restored { level_name: backup_level, previous_level_name: previous, safety_backup: safety.map(|s| s.name), restored_server })

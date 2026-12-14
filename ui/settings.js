@@ -92,7 +92,7 @@ window.openSettingsScreen = async function openSettingsScreen(id) {
 
   setBedrock.checked = bedrock.enabled;
   setBedrock.disabled = !bedrock.supported;
-  if (!bedrock.supported) setBedrockMsg.textContent = t("Bedrock players need a Paper or Fabric server — Vanilla can't run Geyser.");
+  if (!bedrock.supported) setBedrockMsg.textContent = t("VoxelPort offers Geyser only for Paper and Fabric.");
   else if (bedrock.enabled) setBedrockMsg.textContent = t('On — Bedrock players join on the same port as Java (Geyser listens on {port}).', { port: bedrock.port });
 
   renderAccounts(await window.vp.accounts.get(id));
@@ -126,7 +126,7 @@ async function renderRuntimeInfo(id, profile, running) {
   try { info = await window.vp.server.runtimeInfo(id); } catch { /* fall back to stored */ }
   const running_ = info && info.ok ? info.runningVersion : profile.version;
   const buildNote = info && info.ok && info.build ? ` (build ${info.build})` : '';
-  const typeName = { paper: 'Paper', fabric: 'Fabric', vanilla: 'Vanilla' }[profile.type] || profile.type;
+  const typeName = { paper: 'Paper', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', vanilla: 'Vanilla' }[profile.type] || profile.type;
   installedEl.textContent = `${typeName} ${running_}${buildNote}`;
 
   if (info && info.ok && info.plugins && info.plugins.length) {
