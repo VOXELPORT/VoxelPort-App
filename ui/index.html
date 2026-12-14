@@ -151,6 +151,7 @@
 
       <div class="label" style="margin-bottom: 4px;">Server type</div>
       <div class="mode-grid" id="typeGrid"></div>
+        <p class="hint" id="loaderHint" hidden>Forge and NeoForge run an official Java installer. Setup can take several minutes.</p>
 
       <label class="field">
         <span class="label">Version</span>
@@ -250,12 +251,12 @@
       <button id="importConfirmBtn" class="primary" disabled>Add to VoxelPort</button>
     </section>
 
-    <!-- IMPORT A MODPACK (.mrpack → Fabric server) -->
+    <!-- IMPORT A MODPACK (.mrpack → modded server) -->
     <section class="screen panel" id="screen-modpack">
       <button class="back-link" data-back="screen-library">‹ Back</button>
-      <div class="screen-title"><div><div class="label">Fabric modpack</div><h1>IMPORT A MODPACK</h1></div></div>
+      <div class="screen-title"><div><div class="label">Modrinth modpack</div><h1>IMPORT A MODPACK</h1></div></div>
 
-      <p class="hint">Choose a Modrinth modpack file (.mrpack). VoxelPort installs the mods that run on a server and creates a Fabric server from it. Client-only mods like shaders and minimaps are skipped — they only work on each player's own game.</p>
+      <p class="hint">Choose a Modrinth modpack file (.mrpack). VoxelPort installs the mods that run on a server and creates a Fabric, Forge or NeoForge server. Client-only mods like shaders and minimaps are skipped — they only work on each player's own game.</p>
 
       <button id="modpackChooseBtn" class="ghost" type="button" style="margin-top:14px">Choose a .mrpack file…</button>
       <div class="hint" id="modpackError" style="color:var(--danger);"></div>

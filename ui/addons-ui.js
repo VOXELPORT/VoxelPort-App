@@ -136,7 +136,7 @@
     adQuery.placeholder = w.search;
     adFolderBtn.textContent = w.folder;
     adSubtitle.textContent = info
-      ? t('From Modrinth · {type} {version}', { type: info.type === 'fabric' ? 'Fabric' : 'Paper', version: info.version })
+      ? t('From Modrinth · {type} {version}', { type: ({ fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge' })[info.type] || 'Paper', version: info.version })
       : '';
     adRunningNote.classList.toggle('hidden', !(info && info.running));
     renderInstalled();

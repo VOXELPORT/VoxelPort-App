@@ -19,9 +19,9 @@ use crate::{catalog, secrets, AppState};
 
 // Mojang's Bedrock Dedicated Server is fetched as the Windows build, so that type exists only there (there is no macOS build at all).
 #[cfg(windows)]
-const KNOWN_TYPES: &[&str] = &["vanilla", "paper", "fabric", "bedrock-server"];
+const KNOWN_TYPES: &[&str] = &["vanilla", "paper", "fabric", "forge", "neoforge", "bedrock-server"];
 #[cfg(not(windows))]
-const KNOWN_TYPES: &[&str] = &["vanilla", "paper", "fabric"];
+const KNOWN_TYPES: &[&str] = &["vanilla", "paper", "fabric", "forge", "neoforge"];
 
 /// The version services and the download client. A development build can point at a local test server
 /// (`VOXELPORT_MC_API=http://127.0.0.1:<port>`); a release build always uses the real ones.
@@ -30,7 +30,7 @@ pub(crate) fn services() -> (Fetcher, Endpoints) {
     if let Ok(base) = std::env::var("VOXELPORT_MC_API") {
         let mut policy = voxelport_core::net::HostPolicy::exact(&["127.0.0.1"]);
         policy.https_only = false;
-        let ep = Endpoints { vanilla_manifest: format!("{base}/mojang/version_manifest_v2.json"), paper_api: format!("{base}/paper"), fabric_meta: format!("{base}/fabric") };
+        let ep = Endpoints { vanilla_manifest: format!("{base}/mojang/version_manifest_v2.json"), paper_api: format!("{base}/paper"), fabric_meta: format!("{base}/fabric"), forge: format!("{base}/forge"), neoforge: format!("{base}/neoforge") };
         return (Fetcher::new(policy, "Server", mc_versions::USER_AGENT), ep);
     }
     (mc_versions::server_fetcher(), Endpoints::production())
@@ -193,12 +193,13 @@ pub async fn install(state: &AppState, args: &Value) -> Result<Value, String> {
     let version = str_arg(args, "version").unwrap_or_default().to_string();
 
     let app = state.app.clone();
+    let java = crate::javasetup::installer_java(state, &ty, &version).await?;
     let (dir2, ty2, version2) = (dir.clone(), ty.clone(), version.clone());
     let props = template.as_ref().map(|(_, p)| p.clone()).unwrap_or_default();
     let resolved = tokio::task::spawn_blocking(move || {
         let (f, ep) = services();
         let req = InstallFiles { dir: &dir2, server_type: &ty2, version: &version2, port, properties: &props };
-        server_install::install_server_files(&req, &f, &ep, &|p| {
+        server_install::install_with_java(&req, &f, &ep, &java, None, &|p| {
             progress(&app, match p {
                 Phase::Resolving => json!({ "phase": "resolving" }),
                 Phase::Downloading { received, total } => json!({ "phase": "downloading", "received": received, "total": total }),
@@ -379,6 +380,9 @@ pub async fn change_version(state: &AppState, args: &Value) -> Value {
     let dir = PathBuf::from(profile["serverDir"].as_str().unwrap_or_default());
     let ty = profile["type"].as_str().unwrap_or("").to_string();
 
+    if matches!(ty.as_str(), "forge" | "neoforge") {
+        return fail("To change Forge or NeoForge versions, create a new server and copy your world after checking mod compatibility.".into());
+    }
     // 1. Back up first, so nothing is lost if the switch goes wrong (never skipped).
     progress(&state.app, json!({ "phase": "backing-up" }));
     let backup = crate::backupservice::create(state, &id, "manual").await;

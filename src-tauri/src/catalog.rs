@@ -12,14 +12,11 @@ fn catalog() -> &'static Value {
 
 pub fn types() -> Value {
     #[allow(unused_mut)]
-    let mut types = catalog()["types"].clone();
-    // The Bedrock Dedicated Server is not in the Electron app's list, so it is added here and not in catalog.json (which is generated).
-    // Only on Windows: Mojang publishes no macOS build, and this app fetches the Windows one.
+    let mut types: Vec<Value> = voxelport_core::mc_versions::TYPES.iter()
+        .map(|(id, label)| serde_json::json!({ "id": id, "label": label })).collect();
     #[cfg(windows)]
-    if let Some(list) = types.as_array_mut() {
-        list.push(serde_json::json!({ "id": voxelport_core::bds::TYPE_ID, "label": voxelport_core::bds::LABEL }));
-    }
-    types
+    types.push(serde_json::json!({ "id": voxelport_core::bds::TYPE_ID, "label": voxelport_core::bds::LABEL }));
+    Value::Array(types)
 }
 
 pub fn templates() -> Value {
@@ -41,9 +38,9 @@ mod tests {
         let types = types();
         let ids: Vec<&str> = types.as_array().unwrap().iter().filter_map(|t| t["id"].as_str()).collect();
         if cfg!(windows) {
-            assert_eq!(ids, ["vanilla", "paper", "fabric", "bedrock-server"]);
+            assert_eq!(ids, ["vanilla", "paper", "fabric", "forge", "neoforge", "bedrock-server"]);
         } else {
-            assert_eq!(ids, ["vanilla", "paper", "fabric"]);
+            assert_eq!(ids, ["vanilla", "paper", "fabric", "forge", "neoforge"]);
         }
         let templates = templates();
         assert!(templates.as_array().unwrap().len() >= 5);

@@ -122,6 +122,7 @@ impl std::error::Error for StartError {}
 pub struct StartConfig {
     pub server_dir: PathBuf,
     pub jar_name: String,
+    pub loader: Option<(String, String)>,
     pub min_ram_mb: u32,
     pub max_ram_mb: u32,
     /// None means `java` from the PATH; otherwise an absolute path to a file named java or java.exe.
@@ -131,7 +132,7 @@ pub struct StartConfig {
 
 impl StartConfig {
     pub fn new(server_dir: impl Into<PathBuf>, min_ram_mb: u32, max_ram_mb: u32) -> Self {
-        Self { server_dir: server_dir.into(), jar_name: "server.jar".into(), min_ram_mb, max_ram_mb, java_path: None, bedrock: None }
+        Self { server_dir: server_dir.into(), jar_name: "server.jar".into(), loader: None, min_ram_mb, max_ram_mb, java_path: None, bedrock: None }
     }
 }
 
@@ -169,7 +170,13 @@ pub fn build_command(cfg: &StartConfig) -> Result<(PathBuf, Vec<String>), StartE
         "-Dstderr.encoding=UTF-8".to_string(),
     ];
     args.extend(bedrock_args);
-    args.extend(["-jar".to_string(), cfg.jar_name.clone(), "nogui".to_string()]);
+    if let Some((ty, build)) = &cfg.loader {
+        let path = crate::server_install::forge_args(&cfg.server_dir, ty, build).map_err(|_| StartError::InvalidJar)?;
+        args.push(format!("@{path}"));
+    } else {
+        args.extend(["-jar".to_string(), cfg.jar_name.clone()]);
+    }
+    args.push("nogui".into());
     Ok((java, args))
 }
 
@@ -643,6 +650,25 @@ pub fn server_dir_of(profile_dir: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn forge_launch_uses_the_selected_build_and_memory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut cfg = StartConfig::new(tmp.path(), 512, 4096);
+        for (ty, group, build) in [("forge", "minecraftforge", "1.20.1-47.2.0"), ("neoforge", "neoforged", "21.1.3")] {
+            cfg.loader = Some((ty.into(), build.into()));
+            assert!(build_command(&cfg).is_err());
+            let os = if cfg!(windows) { "win" } else { "unix" };
+            let path = format!("libraries/net/{group}/{ty}/{build}/{os}_args.txt");
+            let file = tmp.path().join(&path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "main").unwrap();
+            let (_, args) = build_command(&cfg).unwrap();
+            assert_eq!(&args[..2], ["-Xms512M", "-Xmx4096M"]);
+            assert_eq!(&args[args.len()-2..], [format!("@{path}"), "nogui".into()]);
+            assert!(!args.iter().any(|arg| arg == "-jar"));
+        }
+    }
+
     use super::*;
 
     #[test]

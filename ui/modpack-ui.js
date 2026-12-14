@@ -1,6 +1,6 @@
 'use strict';
 
-// Import a Modrinth .mrpack: choose the file, show what will and won't be installed, then build a Fabric server.
+// Import a Modrinth .mrpack: choose the file, show what will and won't be installed, then build a modded server.
 
 (() => {
   const chooseBtn = $('modpackChooseBtn');
@@ -41,7 +41,7 @@
   function showPlan() {
     nameInput.value = chosen.name || '';
     nameInput.placeholder = chosen.name || t('My modpack server');
-    const loader = chosen.quilt ? 'Quilt → Fabric' : 'Fabric';
+    const loader = chosen.quilt ? 'Quilt → Fabric' : ({ forge: 'Forge', neoforge: 'NeoForge' })[chosen.serverType] || 'Fabric';
     summary.textContent = t('{count} server mods will be installed. Minecraft {mc}, {loader}.',
       { count: chosen.install, mc: chosen.minecraft, loader });
     if (chosen.skipped && chosen.skipped.length) {
@@ -87,8 +87,9 @@
 
   window.vp.on('install:progress', (p) => {
     if (progress.classList.contains('hidden')) return; // only while a modpack install is running
-    if (p.phase === 'resolving') progressText.textContent = t('Getting the Fabric server…');
-    else if (p.phase === 'downloading') progressText.textContent = t('Downloading the Fabric server…');
+    if (p.phase === 'resolving') progressText.textContent = t('Getting the server…');
+    else if (p.phase === 'downloading') progressText.textContent = t('Downloading the server…');
+    else if (p.phase === 'verifying') progressText.textContent = t('Setting up the server…');
     else if (p.phase === 'publishing') progressText.textContent = t('Saving server…');
     else if (p.phase === 'mods' && p.stage === 'config') {
       progressText.textContent = p.name

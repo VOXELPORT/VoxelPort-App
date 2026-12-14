@@ -107,7 +107,13 @@ fn search_asks_for_the_right_loaders_and_version_and_trusts_nothing_it_gets_back
     addons::search(&m, "paper", "1.21.4", "q", false, -5).unwrap();
     assert_eq!(query(&srv.asked()[2]).iter().find(|(a, _)| a == "offset").unwrap().1, "0", "an out-of-range offset becomes 0");
     assert_eq!(addons::search(&m, "paper", "1.21.4", "many", false, 0).unwrap()["more"], true, "a full page means there may be more");
-    assert!(addons::search(&m, "vanilla", "1.21.4", "", false, 0).unwrap_err().contains("Paper or Fabric"));
+    for ty in ["forge", "neoforge"] {
+        addons::search(&m, ty, "1.21.4", "", true, 0).unwrap();
+        let params = query(srv.asked().last().unwrap());
+        let facets = &params.iter().find(|(k, _)| k == "facets").unwrap().1;
+        assert_eq!(facets, &format!(r#"[["project_type:mod"],["categories:{ty}"]]"#));
+    }
+    assert!(addons::search(&m, "vanilla", "1.21.4", "", false, 0).unwrap_err().contains("Paper, Fabric, Forge or NeoForge"));
     srv.close();
 }
 
@@ -305,7 +311,7 @@ fn mods_are_downloaded_verified_and_the_packs_config_is_copied_inside_the_server
     );
     let server = d.path().join("server");
     fs::create_dir_all(&server).unwrap();
-    let plan = Plan { name: "P".into(), minecraft: "1.21.4".into(), quilt: false, fabric_loader: None, downloads: vec![Download { path: "mods/a.jar".into(), url: format!("{}/a.jar", srv.base()), sha512: sha512(a), bytes: 0 }], skipped: vec![] };
+    let plan = Plan { name: "P".into(), minecraft: "1.21.4".into(), quilt: false, fabric_loader: None, server_type: "fabric".into(), loader_version: "0.16.9".into(), downloads: vec![Download { path: "mods/a.jar".into(), url: format!("{}/a.jar", srv.base()), sha512: sha512(a), bytes: 0 }], skipped: vec![] };
     let stages = Mutex::new(Vec::new());
     let count = modpack::install_mods(&f, &file, &server, &plan, &|p| stages.lock().unwrap().push(p["stage"].as_str().unwrap().to_string())).unwrap();
     assert_eq!(count, 1);
@@ -328,7 +334,7 @@ fn a_mod_with_the_wrong_checksum_stops_the_import_and_leaves_no_file() {
     let file = mrpack(d.path(), "p.mrpack", &[("modrinth.index.json", index(json!([])))]);
     let server = d.path().join("server");
     fs::create_dir_all(&server).unwrap();
-    let plan = Plan { name: "P".into(), minecraft: "1.21.4".into(), quilt: false, fabric_loader: None, downloads: vec![Download { path: "mods/a.jar".into(), url: format!("{}/a.jar", srv.base()), sha512: "0".repeat(128), bytes: 0 }], skipped: vec![] };
+    let plan = Plan { name: "P".into(), minecraft: "1.21.4".into(), quilt: false, fabric_loader: None, server_type: "fabric".into(), loader_version: "0.16.9".into(), downloads: vec![Download { path: "mods/a.jar".into(), url: format!("{}/a.jar", srv.base()), sha512: "0".repeat(128), bytes: 0 }], skipped: vec![] };
     let e = modpack::install_mods(&f, &file, &server, &plan, &|_| {}).unwrap_err();
     assert_eq!(e.code, "download");
     assert!(e.message.contains("verification"), "{}", e.message);
@@ -342,7 +348,7 @@ fn a_large_override_streams_past_the_old_limit() {
     let file = mrpack(d.path(), "p.mrpack", &[("modrinth.index.json", index(json!([]))), ("overrides/config/big.bin", vec![0u8; 65 * 1024 * 1024])]);
     let server = d.path().join("server");
     fs::create_dir_all(&server).unwrap();
-    let plan = Plan { name: String::new(), minecraft: "1.21.4".into(), quilt: false, fabric_loader: None, downloads: vec![], skipped: vec![] };
+    let plan = Plan { name: String::new(), minecraft: "1.21.4".into(), quilt: false, fabric_loader: None, server_type: "fabric".into(), loader_version: "0.16.9".into(), downloads: vec![], skipped: vec![] };
     modpack::install_mods(&f, &file, &server, &plan, &|_| {}).unwrap();
     assert_eq!(fs::metadata(server.join("config/big.bin")).unwrap().len(), 65 * 1024 * 1024);
 }
