@@ -120,6 +120,7 @@ fn start(w: World) -> Server {
             "/fabric/versions/game" => j(json!([{ "version": "1.21.4", "stable": true }, { "version": "24w01a", "stable": false }])),
             "/fabric/versions/loader/1.21.4" => j(json!([{ "loader": { "version": "0.16.9", "stable": false } }, { "loader": { "version": "0.16.8", "stable": true } }])),
             "/fabric/versions/installer" => j(json!([{ "version": "1.0.1", "stable": true }, { "version": "0.9", "stable": false }])),
+            "/fabric/versions/loader/1.21.4/0.16.9/1.0.1/server/jar" |
             "/fabric/versions/loader/1.21.4/0.16.8/1.0.1/server/jar" => (200, w.fabric_jar.clone()),
             _ => (404, b"no".to_vec()),
         }
@@ -212,6 +213,11 @@ fn paper_and_fabric_install_too_and_fabric_needs_no_version_file() {
     let b = dir.path().join("fabric");
     let r = install_server_files(&req(&b, "fabric", "1.21.4", &[]), &fetcher(), &srv.endpoints(), &|_| {}).unwrap();
     assert!(b.join("server.jar").is_file() && r.build.is_some());
+    let pinned = dir.path().join("pinned");
+    let r = voxelport_core::server_install::install_with_loader(
+        &req(&pinned, "fabric", "1.21.4", &[]), &fetcher(), &srv.endpoints(), &|_| {}, Some("0.16.9"),
+    ).unwrap();
+    assert_eq!(r.build.as_deref(), Some("loader 0.16.9 / installer 1.0.1"));
     srv.close();
 }
 

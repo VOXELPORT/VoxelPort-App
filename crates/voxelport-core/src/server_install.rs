@@ -157,19 +157,26 @@ pub struct InstallFiles<'a> {
 /// EULA and a fresh `server.properties`. Blocking. Nothing is written until the folder is known to hold no server; a
 /// jar that is the wrong version is deleted; and a folder this call created is removed again if the install fails.
 pub fn install_server_files(req: &InstallFiles, fetcher: &Fetcher, endpoints: &Endpoints, on_phase: &dyn Fn(Phase)) -> Result<Resolved, String> {
+    install_with_loader(req, fetcher, endpoints, on_phase, None)
+}
+
+pub fn install_with_loader(req: &InstallFiles, fetcher: &Fetcher, endpoints: &Endpoints, on_phase: &dyn Fn(Phase), loader: Option<&str>) -> Result<Resolved, String> {
     assert_folder_empty_for_install(req.dir)?; // before anything is downloaded or written
     let created = !req.dir.exists();
     fs::create_dir_all(req.dir).map_err(|e| format!("Could not create the server folder: {e}"))?;
-    let result = install_into(req, fetcher, endpoints, on_phase);
+    let result = install_into(req, fetcher, endpoints, on_phase, loader);
     if result.is_err() && created {
         let _ = fs::remove_dir(req.dir); // only succeeds if it is empty again
     }
     result
 }
 
-fn install_into(req: &InstallFiles, fetcher: &Fetcher, endpoints: &Endpoints, on_phase: &dyn Fn(Phase)) -> Result<Resolved, String> {
+fn install_into(req: &InstallFiles, fetcher: &Fetcher, endpoints: &Endpoints, on_phase: &dyn Fn(Phase), loader: Option<&str>) -> Result<Resolved, String> {
     on_phase(Phase::Resolving);
-    let resolved = mc_versions::resolve_download(fetcher, endpoints, req.server_type, req.version)?;
+    let resolved = match (req.server_type, loader) {
+        ("fabric", Some(v)) => mc_versions::resolve_fabric(fetcher, endpoints, req.version, Some(v))?,
+        _ => mc_versions::resolve_download(fetcher, endpoints, req.server_type, req.version)?,
+    };
 
     on_phase(Phase::Downloading { received: 0, total: 0 });
     let jar = req.dir.join(resolved.file_name);

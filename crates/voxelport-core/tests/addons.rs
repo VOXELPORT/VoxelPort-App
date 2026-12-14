@@ -300,17 +300,16 @@ fn mods_are_downloaded_verified_and_the_packs_config_is_copied_inside_the_server
             ("overrides/mods/shipped.jar", b"shipped".to_vec()),
             ("overrides/options.txt", b"client file".to_vec()),
             ("overrides/saves/world/level.dat", b"world".to_vec()),
-            ("overrides/config/../../evil.txt", b"escape".to_vec()),
             ("overrides/config/a b (1).toml", b"tame names are fine".to_vec()),
-            ("overrides/config/bad;name.toml", b"odd character".to_vec()),
         ],
     );
     let server = d.path().join("server");
     fs::create_dir_all(&server).unwrap();
-    let plan = Plan { name: "P".into(), minecraft: "1.21.4".into(), quilt: false, downloads: vec![Download { path: "mods/a.jar".into(), url: format!("{}/a.jar", srv.base()), sha512: sha512(a), bytes: 0 }], skipped: vec![] };
+    let plan = Plan { name: "P".into(), minecraft: "1.21.4".into(), quilt: false, fabric_loader: None, downloads: vec![Download { path: "mods/a.jar".into(), url: format!("{}/a.jar", srv.base()), sha512: sha512(a), bytes: 0 }], skipped: vec![] };
     let stages = Mutex::new(Vec::new());
     let count = modpack::install_mods(&f, &file, &server, &plan, &|p| stages.lock().unwrap().push(p["stage"].as_str().unwrap().to_string())).unwrap();
     assert_eq!(count, 1);
+    stages.lock().unwrap().dedup();
     assert_eq!(*stages.lock().unwrap(), ["download", "config", "done"]);
     assert_eq!(fs::read(server.join("mods").join("a.jar")).unwrap(), a);
     assert_eq!(fs::read(server.join("mods").join("shipped.jar")).unwrap(), b"shipped");
@@ -329,7 +328,7 @@ fn a_mod_with_the_wrong_checksum_stops_the_import_and_leaves_no_file() {
     let file = mrpack(d.path(), "p.mrpack", &[("modrinth.index.json", index(json!([])))]);
     let server = d.path().join("server");
     fs::create_dir_all(&server).unwrap();
-    let plan = Plan { name: "P".into(), minecraft: "1.21.4".into(), quilt: false, downloads: vec![Download { path: "mods/a.jar".into(), url: format!("{}/a.jar", srv.base()), sha512: "0".repeat(128), bytes: 0 }], skipped: vec![] };
+    let plan = Plan { name: "P".into(), minecraft: "1.21.4".into(), quilt: false, fabric_loader: None, downloads: vec![Download { path: "mods/a.jar".into(), url: format!("{}/a.jar", srv.base()), sha512: "0".repeat(128), bytes: 0 }], skipped: vec![] };
     let e = modpack::install_mods(&f, &file, &server, &plan, &|_| {}).unwrap_err();
     assert_eq!(e.code, "download");
     assert!(e.message.contains("verification"), "{}", e.message);
@@ -338,11 +337,136 @@ fn a_mod_with_the_wrong_checksum_stops_the_import_and_leaves_no_file() {
 }
 
 #[test]
-fn an_override_that_is_far_too_large_stops_the_import() {
+fn a_large_override_streams_past_the_old_limit() {
     let (f, d) = (fetcher(), tempfile::tempdir().unwrap());
     let file = mrpack(d.path(), "p.mrpack", &[("modrinth.index.json", index(json!([]))), ("overrides/config/big.bin", vec![0u8; 65 * 1024 * 1024])]);
     let server = d.path().join("server");
     fs::create_dir_all(&server).unwrap();
-    let plan = Plan { name: String::new(), minecraft: "1.21.4".into(), quilt: false, downloads: vec![], skipped: vec![] };
-    assert!(modpack::install_mods(&f, &file, &server, &plan, &|_| {}).is_err());
+    let plan = Plan { name: String::new(), minecraft: "1.21.4".into(), quilt: false, fabric_loader: None, downloads: vec![], skipped: vec![] };
+    modpack::install_mods(&f, &file, &server, &plan, &|_| {}).unwrap();
+    assert_eq!(fs::metadata(server.join("config/big.bin")).unwrap().len(), 65 * 1024 * 1024);
+}
+
+#[test]
+fn server_overrides_win_in_reverse_order_and_publish_together() {
+    let d = tempfile::tempdir().unwrap();
+    let server = d.path().join("server");
+    fs::create_dir(&server).unwrap();
+    let pack = mrpack(d.path(), "test.mrpack", &[
+        ("server-overrides/config/test.json", vec![1]),
+        ("overrides/config/test.json", vec![2]),
+        ("client-overrides/mods/client.jar", vec![3]),
+        ("overrides/world/datapacks/test.zip", vec![4]),
+        ("server-overrides/kubejs/server_scripts/test.js", vec![5]),
+    ]);
+    let stage = modpack::ServerStage::new(&server).unwrap();
+    assert_eq!(modpack::copy_overrides(&pack, stage.path()).unwrap(), 3);
+    assert!(names(&server).is_empty());
+    stage.publish().unwrap();
+    assert_eq!(fs::read(server.join("config/test.json")).unwrap(), [1]);
+    assert!(!server.join("mods").exists());
+    assert!(server.join("world/datapacks/test.zip").exists());
+    assert!(server.join("kubejs/server_scripts/test.js").exists());
+    assert!(modpack::ServerStage::new(&server).is_err());
+}
+
+#[test]
+fn unsafe_or_damaged_overrides_roll_back_the_staged_server() {
+    let d = tempfile::tempdir().unwrap();
+    for (name, code) in [("overrides/config/../../evil", "unsafe"), ("overrides/config/NUL.txt", "unsafe"),
+                         ("overrides/config/b", "bad-pack"), ("overrides/config/c", "too-big")] {
+        let pack = mrpack(d.path(), "bad.mrpack", &[("overrides/config/a", vec![1]), (name, vec![2])]);
+        if code != "unsafe" {
+            let mut bytes = fs::read(&pack).unwrap();
+            let header = bytes.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+            if code == "bad-pack" {
+                bytes[header + 16] ^= 1; // corrupt CRC of the second file
+            } else {
+                bytes[header + 24..header + 28].copy_from_slice(&(513u32 << 20).to_le_bytes());
+            }
+            fs::write(&pack, bytes).unwrap();
+        }
+        let server = d.path().join("server");
+        let stage = modpack::ServerStage::new(&server).unwrap();
+        fs::write(stage.path().join("server.jar"), b"launcher").unwrap();
+        assert_eq!(modpack::copy_overrides(&pack, stage.path()).unwrap_err().code, code);
+        drop(stage);
+        assert_eq!(names(d.path()), ["bad.mrpack"]);
+    }
+}
+
+#[test]
+fn override_count_is_limited_before_writing() {
+    let d = tempfile::tempdir().unwrap();
+    let paths: Vec<_> = (0..2001).map(|n| format!("overrides/scripts/{n}.js")).collect();
+    let entries: Vec<_> = paths.iter().map(|p| (p.as_str(), vec![])).collect();
+    let pack = mrpack(d.path(), "many.mrpack", &entries);
+    assert_eq!(modpack::copy_overrides(&pack, d.path()).unwrap_err().code, "too-big");
+    assert!(!d.path().join("scripts").exists());
+}
+
+#[test]
+fn understated_zip_size_cannot_replace_a_verified_file() {
+    let d = tempfile::tempdir().unwrap();
+    let pack = mrpack(d.path(), "lied.mrpack", &[("overrides/mods/mod.jar", vec![3; 1024 * 1024])]);
+    let mut bytes = fs::read(&pack).unwrap();
+    let header = bytes.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+    bytes[header + 24..header + 28].copy_from_slice(&4u32.to_le_bytes());
+    fs::write(&pack, bytes).unwrap();
+    fs::create_dir(d.path().join("mods")).unwrap();
+    let jar = d.path().join("mods/mod.jar");
+    fs::write(&jar, b"verified").unwrap();
+    assert!(modpack::copy_overrides(&pack, d.path()).is_err());
+    assert_eq!(fs::read(jar).unwrap(), b"verified");
+}
+
+#[test]
+#[ignore = "requires the official Fabric 1.8.4 archive in COBBLEMON_MRPACK"]
+fn cobblemon_official_fabric_184() {
+    let pack = PathBuf::from(std::env::var_os("COBBLEMON_MRPACK").unwrap());
+    let plan = modpack::read_plan(&pack).unwrap();
+    assert_eq!(plan.minecraft, "1.21.1");
+    assert_eq!(plan.fabric_loader.as_deref(), Some("0.20.1"));
+    assert_eq!((plan.downloads.len(), plan.skipped.len()), (34, 43));
+    assert!(plan.downloads.iter().all(|d| d.path.starts_with("mods/")));
+    assert!(plan.downloads.iter().any(|d| d.path == "mods/Cobblemon-fabric-1.8.4+1.21.1.jar"));
+    assert!(plan.skipped.iter().all(|s| matches!(s.reason, "client-only" | "not for servers")));
+    let d = tempfile::tempdir().unwrap();
+    let server = d.path().join("server");
+    let stage = modpack::ServerStage::new(&server).unwrap();
+    assert_eq!(modpack::copy_overrides(&pack, stage.path()).unwrap(), 167);
+    stage.publish().unwrap();
+    assert!(!server.join("config/yosbr/saves").exists());
+    let mut archive = zip::ZipArchive::new(fs::File::open(pack).unwrap()).unwrap();
+    let mut total = 0;
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).unwrap();
+        let Some(rel) = entry.name().strip_prefix("overrides/config/") else { continue };
+        if rel.starts_with("yosbr/saves/") { continue; }
+        let installed = fs::read(server.join("config").join(rel)).unwrap();
+        let mut expected = Vec::new();
+        std::io::Read::read_to_end(&mut entry, &mut expected).unwrap();
+        assert!(installed == expected, "{}", entry.name());
+        total += installed.len();
+    }
+    assert_eq!(total, 9_607_839);
+}
+
+#[test]
+fn client_assets_and_bundled_yosbr_saves_do_not_consume_server_budget() {
+    let d = tempfile::tempdir().unwrap();
+    let files = json!([
+        {"path": "shaderpacks/shader.zip", "env": {"server": "required"}},
+        {"path": "resourcepacks/leaves.zip", "env": {"server": "required"}}
+    ]);
+    let paths: Vec<_> = (0..2001).map(|n| format!("overrides/config/yosbr/saves/Tutorial/region/{n}.mca")).collect();
+    let mut entries: Vec<_> = paths.iter().map(|p| (p.as_str(), vec![])).collect();
+    entries.push(("modrinth.index.json", index(files)));
+    entries.push(("overrides/config/openloader/options.json", b"{}".to_vec()));
+    let pack = mrpack(d.path(), "tutorial.mrpack", &entries);
+    let plan = modpack::read_plan(&pack).unwrap();
+    assert_eq!((plan.downloads.len(), plan.skipped.len()), (0, 2));
+    assert_eq!(modpack::copy_overrides(&pack, d.path()).unwrap(), 1);
+    assert!(!d.path().join("config/yosbr").exists());
+    assert!(d.path().join("config/openloader/options.json").is_file());
 }

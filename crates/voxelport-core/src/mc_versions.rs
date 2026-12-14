@@ -106,13 +106,19 @@ fn resolve_paper(f: &Fetcher, ep: &Endpoints, version: &str) -> Result<Resolved,
     Ok(Resolved { url: url.into(), file_name: "server.jar", minecraft_version: version.into(), build: Some(id.to_string()), checksum })
 }
 
-fn resolve_fabric(f: &Fetcher, ep: &Endpoints, version: &str) -> Result<Resolved, String> {
+pub(crate) fn resolve_fabric(f: &Fetcher, ep: &Endpoints, version: &str, pinned: Option<&str>) -> Result<Resolved, String> {
     if !fabric_versions(f, ep)?.iter().any(|v| v == version) {
         return Err(format!("Unknown Fabric version: {version}"));
     }
     let loaders = get_json(f, &format!("{}/versions/loader/{version}", ep.fabric_meta))?;
     let installers = get_json(f, &format!("{}/versions/installer", ep.fabric_meta))?;
-    let loader = loaders.as_array().and_then(|a| a.iter().find(|l| l["loader"]["stable"] == true).or_else(|| a.first()));
+    let loader = loaders.as_array().and_then(|a| match pinned {
+        Some(v) => a.iter().find(|l| l["loader"]["version"] == v),
+        None => a.iter().find(|l| l["loader"]["stable"] == true).or_else(|| a.first()),
+    });
+    if let (None, Some(v)) = (loader, pinned) {
+        return Err(format!("Fabric loader {v} is unavailable for Minecraft {version}. Check the pack version."));
+    }
     let installer = installers.as_array().and_then(|a| a.iter().find(|i| i["stable"] == true).or_else(|| a.first()));
     let (Some(loader), Some(installer)) = (loader, installer) else { return Err(format!("No Fabric loader/installer available for {version}")) };
     let (lv, iv) = (loader["loader"]["version"].as_str().ok_or("A Fabric loader has no version.")?, installer["version"].as_str().ok_or("A Fabric installer has no version.")?);
@@ -130,7 +136,7 @@ pub fn resolve_download(f: &Fetcher, ep: &Endpoints, ty: &str, version: &str) ->
     match ty {
         "vanilla" => resolve_vanilla(f, ep, version),
         "paper" => resolve_paper(f, ep, version),
-        "fabric" => resolve_fabric(f, ep, version),
+        "fabric" => resolve_fabric(f, ep, version, None),
         _ => Err(format!("Unknown server type: {ty}")),
     }
 }

@@ -89,6 +89,12 @@
     if (progress.classList.contains('hidden')) return; // only while a modpack install is running
     if (p.phase === 'resolving') progressText.textContent = t('Getting the Fabric server…');
     else if (p.phase === 'downloading') progressText.textContent = t('Downloading the Fabric server…');
+    else if (p.phase === 'publishing') progressText.textContent = t('Saving server…');
+    else if (p.phase === 'mods' && p.stage === 'config') {
+      progressText.textContent = p.name
+        ? t('Extracting {i} of {n}', { i: p.index, n: p.total }) + ' · ' + p.name + ' · ' + Math.floor(p.received / 1048576) + '/' + Math.ceil(p.bytes / 1048576) + ' MiB'
+        : t('Checking server files…');
+    }
     else if (p.phase === 'mods') progressText.textContent = p.total ? t('Installing mods… {i} of {n}', { i: p.index || 0, n: p.total }) : t('Installing mods…');
     else if (p.phase === 'done') progressText.textContent = t('Done!');
   });

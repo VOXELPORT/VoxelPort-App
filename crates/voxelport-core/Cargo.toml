@@ -6,6 +6,7 @@ description = "VoxelPort's native core: managed Minecraft server process, log bu
 license = "MIT"
 
 [dependencies]
+tempfile = "3"
 tokio = { version = "1", features = ["rt", "macros", "process", "io-util", "sync", "time", "net"] }
 regex = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
@@ -33,7 +34,6 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util", "sync", "time", "net", "test-util"] }
-tempfile = "3"
 
 # A stand-in for a Minecraft server, used only by the tests (it speaks just enough of the console protocol).
 [[bin]]
