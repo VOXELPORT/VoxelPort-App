@@ -61,6 +61,11 @@ pub fn dir_for(state: &AppState, id: &str) -> Result<PathBuf, String> {
     Ok(state.data_dir.join("backups").join(id))
 }
 
+/// No backup or restore is running for any server.
+pub fn none_busy(state: &AppState) -> bool {
+    state.backups.busy.lock().unwrap().is_empty()
+}
+
 pub fn is_busy(state: &AppState, id: &str) -> bool {
     state.backups.busy.lock().unwrap().contains(id)
 }

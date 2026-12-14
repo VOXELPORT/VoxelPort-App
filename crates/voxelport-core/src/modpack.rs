@@ -2,18 +2,17 @@
 //!
 //! A `.mrpack` is a ZIP whose `modrinth.index.json` lists each file with a download URL, a SHA-512, and an `env` saying whether
 //! it belongs on the client, the server, or both. Only the files marked for the server (or required on both) are downloaded,
-//! each verified against its SHA-512 and only from Modrinth's own hosts, into the Fabric server's `mods/` folder. Client-only
+//! each verified against its SHA-512 and only from Modrinth's own hosts, into the staged server. Client-only
 //! mods (shaders, minimaps, key-binds) are skipped and reported so the person understands why their pack looks smaller.
 //!
 //! Everything inside the pack is untrusted: the manifest is size-limited and strictly validated, file paths are kept inside
-//! `mods/` or `config/`, and nothing is downloaded from a host that is not on the allow-list.
+//! approved server content directories, and nothing is downloaded from a host that is not on the allow-list.
 //!
-//! Forge and NeoForge packs are refused with a clear message, because the app has no Forge/NeoForge server installer. Quilt
-//! packs install on Fabric (Quilt loads Fabric mods), which is how most of them are meant to run.
+//! Quilt packs use Fabric. Forge and NeoForge packs pin their installer build.
 
 use std::fs;
 use std::io::Read;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
@@ -22,7 +21,8 @@ use crate::server_install::MAX_SERVER_JAR_BYTES;
 
 const MAX_INDEX_BYTES: u64 = 2 * 1024 * 1024; // modrinth.index.json: a few hundred KB even for a huge pack
 const MAX_FILES: usize = 1000; // a pack with more than this is not something to install blindly
-const MAX_OVERRIDE_BYTES: u64 = 64 * 1024 * 1024; // total bytes of config/ files copied out of the pack
+const MAX_OVERRIDE_BYTES: u64 = 1024 * 1024 * 1024; // expanded server payload
+const MAX_ENTRY_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_OVERRIDE_FILES: usize = 2000;
 const MODRINTH_DOMAIN: &str = "modrinth.com";
 
@@ -56,6 +56,12 @@ pub struct Plan {
     pub name: String,
     pub minecraft: String,
     pub quilt: bool,
+    /// The pack's Fabric loader version, for a Fabric or Quilt pack (the same as `loader_version` there).
+    pub fabric_loader: Option<String>,
+    /// The server type the pack runs on: "fabric", "forge" or "neoforge".
+    pub server_type: String,
+    /// The exact loader version the pack asks for.
+    pub loader_version: String,
     pub downloads: Vec<Download>,
     pub skipped: Vec<Skipped>,
 }
@@ -76,24 +82,26 @@ fn is_tame_version(v: &str) -> bool {
 pub fn is_safe_rel(rel: &str) -> bool {
     !rel.is_empty()
         && !rel.contains("..")
-        && rel.split('/').all(|seg| !seg.is_empty() && seg != "." && seg.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b' ' | b'.' | b'+' | b'(' | b')' | b'[' | b']' | b'-')))
+        && rel.split('/').all(|seg| !seg.is_empty() && !seg.ends_with(['.', ' ']) && !reserved(seg) && seg.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b' ' | b'.' | b'+' | b'(' | b')' | b'[' | b']' | b'-')))
 }
 
-/// The Minecraft version and loader a parsed manifest asks for, or an error if it is not a Fabric pack we can run.
+fn loader_key(deps: &Value) -> Option<&'static str> {
+    ["forge", "neoforge", "fabric-loader", "quilt-loader"].into_iter()
+        .find(|k| !deps[*k].is_null() && deps[*k] != "" && deps[*k] != false)
+}
+
+/// The Minecraft version and whether this pack uses Quilt.
 pub fn read_dependencies(deps: &Value) -> Result<(String, bool), ModpackError> {
     if !deps.is_object() {
         return Err(err("bad-pack", "This modpack has no version information."));
     }
     let mc = deps["minecraft"].as_str().filter(|m| is_tame_version(m)).ok_or_else(|| err("bad-pack", "This modpack does not say which Minecraft version it needs."))?;
-    let present = |k: &str| !(deps[k].is_null() || deps[k] == "" || deps[k] == false);
-    if present("forge") || present("neoforge") {
-        return Err(err("forge", "This is a Forge or NeoForge modpack. VoxelPort can host Fabric modpacks; Forge isn’t supported yet."));
+
+    let key = loader_key(deps);
+    if !key.and_then(|k| deps[k].as_str()).is_some_and(is_tame_version) {
+        return Err(err("not-fabric", "VoxelPort can host Fabric, Quilt, Forge and NeoForge modpacks. This one needs a loader it doesn’t support."));
     }
-    let loader = if present("fabric-loader") { &deps["fabric-loader"] } else { &deps["quilt-loader"] };
-    if !loader.as_str().is_some_and(is_tame_version) {
-        return Err(err("not-fabric", "VoxelPort can host Fabric (and Quilt) modpacks. This one needs a loader it doesn’t support."));
-    }
-    Ok((mc.to_string(), present("quilt-loader")))
+    Ok((mc.to_string(), key == Some("quilt-loader")))
 }
 
 /// True when a file's env marks it as wanted on the server. "required" and "optional" both go on the server; only
@@ -128,15 +136,17 @@ pub fn plan_files(files: &Value) -> Result<(Vec<Download>, Vec<Skipped>), Modpac
             return Err(err("bad-pack", "This modpack has a damaged entry in its file list."));
         }
         let rel = f["path"].as_str().unwrap_or("");
-        let in_mods = rel.starts_with("mods/");
-        let in_config = rel.starts_with("config/");
         let name = rel.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or(rel).to_string();
         // A backslash, a drive letter or anything but a plain forward-slash path is refused outright, not tidied up.
         if !is_safe_rel(rel) || rel.contains('\\') {
             return Err(err("unsafe", "This modpack names a file in an unexpected place, so it was not imported."));
         }
-        // Only mods and config go on the server. Anything else in the manifest (resourcepacks/, shaderpacks/) is client art.
-        if !in_mods && !in_config {
+        // Some exporters mark even client shaders and textures as server-required.
+        let client_asset = rel.starts_with("shaderpacks/") || rel.starts_with("resourcepacks/");
+        if !server_path(rel) && !client_asset && f["env"]["server"] == "required" {
+            return Err(err("unsafe", format!("Required server path {rel} is outside supported content folders.")));
+        }
+        if !server_path(rel) {
             skipped.push(Skipped { name, reason: "client-only" });
             continue;
         }
@@ -171,7 +181,11 @@ pub fn plan_from_manifest(index: &Value) -> Result<Plan, ModpackError> {
     let name: String = index["name"].as_str().map(|n| n.chars().filter(|c| !c.is_control()).collect::<String>().trim().chars().take(80).collect()).unwrap_or_default();
     let (minecraft, quilt) = read_dependencies(&index["dependencies"])?;
     let (downloads, skipped) = plan_files(&index["files"])?;
-    Ok(Plan { name, minecraft, quilt, downloads, skipped })
+    let key = loader_key(&index["dependencies"]).expect("validated loader");
+    let server_type = match key { "forge" | "neoforge" => key, _ => "fabric" }.to_string();
+    let loader_version = index["dependencies"][key].as_str().unwrap().to_string();
+    let fabric_loader = index["dependencies"]["fabric-loader"].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+    Ok(Plan { name, minecraft, quilt, fabric_loader, server_type, loader_version, downloads, skipped })
 }
 
 // ─── File side: read the .mrpack, run the plan, copy config overrides ───
@@ -188,7 +202,14 @@ pub fn check_mrpack_path(file: &Path) -> Result<(), ModpackError> {
 
 fn open_zip(file: &Path) -> Result<zip::ZipArchive<fs::File>, ModpackError> {
     let f = fs::File::open(file).map_err(|e| err("bad-pack", format!("That modpack file can’t be read ({e}).")))?;
-    zip::ZipArchive::new(f).map_err(|e| err("bad-pack", format!("That modpack file can’t be read ({e}).")))
+    if f.metadata().map_err(io_error)?.len() > 2 * MAX_OVERRIDE_BYTES {
+        return Err(err("too-big", "Archive exceeds 2 GiB. Choose a smaller server pack."));
+    }
+    let archive = zip::ZipArchive::new(f).map_err(|e| err("bad-pack", format!("That modpack file can’t be read ({e}).")))?;
+    if archive.len() > 20000 {
+        return Err(err("too-big", "Archive exceeds 20,000 ZIP entries."));
+    }
+    Ok(archive)
 }
 
 /// Reads `modrinth.index.json` out of the pack (nothing is extracted) and returns the install plan.
@@ -209,66 +230,155 @@ pub fn read_plan(file: &Path) -> Result<Plan, ModpackError> {
     plan_from_manifest(&index)
 }
 
-/// Copies the pack's own config files (the `overrides/` and `server-overrides/` folders) into the server, so a pack that ships
-/// tuned config works out of the box. Only files under `config/` or `mods/` are taken; a world, a client option file or
-/// anything with a strange path is ignored. `server-overrides` wins over `overrides` for the same file because it is applied
-/// in the order the zip lists them and a later copy replaces an earlier one. Returns how many files were copied.
-pub fn copy_overrides(file: &Path, server_dir: &Path) -> Result<usize, ModpackError> {
-    let mut zip = open_zip(file)?;
-    let root = server_dir.to_path_buf();
-    let (mut copied, mut bytes) = (0usize, 0u64);
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i).map_err(|e| err("bad-pack", format!("The modpack’s config could not be read ({e}).")))?;
-        let name = entry.name().to_string();
-        let Some(rel) = name.strip_prefix("server-overrides/").or_else(|| name.strip_prefix("overrides/")) else { continue };
-        if rel.is_empty() || name.ends_with('/') {
-            continue;
-        }
-        if !(rel.starts_with("config/") || rel.starts_with("mods/")) || !is_safe_rel(rel) || rel.contains('\\') {
-            continue;
-        }
-        copied += 1;
-        if copied > MAX_OVERRIDE_FILES {
-            return Err(err("too-big", "This modpack ships too many config files, so it was not imported."));
-        }
-        let target: PathBuf = rel.split('/').fold(root.clone(), |p, seg| p.join(seg));
-        if !target.starts_with(&root) || target.components().any(|c| matches!(c, Component::ParentDir)) {
-            return Err(err("unsafe", "This modpack tried to write outside its folder, so it was not imported."));
-        }
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).map_err(|e| err("bad-pack", format!("The modpack’s config could not be written ({e}).")))?;
-        }
-        let mut out = fs::File::create(&target).map_err(|e| err("bad-pack", format!("The modpack’s config could not be written ({e}).")))?;
-        let n = std::io::copy(&mut (&mut entry).take(MAX_OVERRIDE_BYTES - bytes + 1), &mut out).map_err(|e| err("bad-pack", format!("The modpack’s config could not be read ({e}).")))?;
-        bytes += n;
-        if bytes > MAX_OVERRIDE_BYTES {
-            return Err(err("bad-pack", "The modpack’s config could not be read (overrides too large)."));
-        }
-    }
-    Ok(copied)
+fn reserved(seg: &str) -> bool {
+    let base = seg.split('.').next().unwrap().trim_end().to_ascii_uppercase();
+    matches!(base.as_str(), "CON" | "AUX" | "PRN" | "NUL")
+        || ((base.starts_with("COM") || base.starts_with("LPT")) && base.len() == 4 && base.as_bytes()[3].is_ascii_digit())
 }
 
+fn server_path(rel: &str) -> bool {
+    // YOSBR copies these into the client saves folder. Never unpack a bundled
+    // single-player world as server config or charge it to the override budget.
+    if rel.starts_with("config/yosbr/saves/") {
+        return false;
+    }
+    matches!(rel.split_once('/').map(|x| x.0), Some("mods" | "config" | "defaultconfigs" | "datapacks" | "scripts" | "kubejs" | "global_packs" | "globalpacks" | "paxi" | "resources" | "serverconfig" | "openloader" | "patchouli_books"))
+        || rel.starts_with("world/datapacks/") || rel.starts_with("world/serverconfig/")
+}
+
+fn io_error(e: std::io::Error) -> ModpackError {
+    err("folder", format!("Cannot stage server files ({e}). Check free space and folder permissions."))
+}
+
+/// Stage beside the destination so publication is a single filesystem rename.
+pub struct ServerStage {
+    temp: tempfile::TempDir,
+    destination: PathBuf,
+    existed: bool,
+}
+
+impl ServerStage {
+    pub fn new(destination: &Path) -> Result<Self, ModpackError> {
+        let parent = destination.parent().filter(|_| destination.is_absolute() && destination.file_name().is_some())
+            .ok_or_else(|| err("folder", "Choose a dedicated server folder."))?;
+        let existed = destination.try_exists().map_err(io_error)?;
+        if existed && (fs::symlink_metadata(destination).map_err(io_error)?.is_symlink()
+            || fs::read_dir(destination).map_err(io_error)?.next().is_some()) {
+            return Err(err("folder", "Choose an empty folder for the new modpack server."));
+        }
+        fs::create_dir_all(parent).map_err(io_error)?;
+        let temp = tempfile::Builder::new().prefix(".voxelport-").tempdir_in(parent).map_err(io_error)?;
+        Ok(Self { temp, destination: destination.into(), existed })
+    }
+
+    pub fn path(&self) -> &Path { self.temp.path() }
+
+    pub fn publish(self) -> Result<(), ModpackError> {
+        if self.existed {
+            fs::remove_dir(&self.destination).map_err(io_error)?; // fails if anything was added
+        } else if self.destination.try_exists().map_err(io_error)? {
+            return Err(err("folder", "Server folder appeared during import. Choose another folder."));
+        }
+        if let Err(e) = fs::rename(self.path(), &self.destination) {
+            if self.existed { let _ = fs::create_dir(&self.destination); }
+            return Err(io_error(e));
+        }
+        let _ = self.temp.keep();
+        Ok(())
+    }
+}
+
+pub fn copy_overrides(file: &Path, server_dir: &Path) -> Result<usize, ModpackError> {
+    extract(file, server_dir, &|_| {})
+}
+
+fn extract(file: &Path, root: &Path, progress: &dyn Fn(Value)) -> Result<usize, ModpackError> {
+    let mut zip = open_zip(file)?;
+    let mut files = std::collections::BTreeMap::new();
+    let mut count = 0;
+    // Resolve precedence before opening any compressed stream.
+    for prefix in ["overrides/", "server-overrides/"] {
+        for name in zip.file_names() {
+            let Some(rel) = name.strip_prefix(prefix) else { continue };
+            if name.ends_with('/') || !server_path(rel) { continue; }
+            if !is_safe_rel(rel) {
+                return Err(err("unsafe", format!("Unsafe override path {name:?}. Check the pack.")));
+            }
+            count += 1;
+            if count > MAX_OVERRIDE_FILES {
+                return Err(err("too-big", "More than 2,000 server override files. Choose a smaller pack."));
+            }
+            let i = zip.index_for_name(name).ok_or_else(|| err("bad-pack", "Invalid ZIP directory."))?;
+            files.insert(rel.to_owned(), i);
+        }
+    }
+    let mut total = 0u64;
+    for (rel, &i) in &files {
+        let entry = zip.by_index_raw(i).map_err(|e| err("bad-pack", format!("{rel}: {e}")))?;
+        if entry.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
+            return Err(err("unsafe", format!("Links are not allowed in overrides: {rel}")));
+        }
+        let size = entry.size();
+        if size > MAX_ENTRY_BYTES || size > MAX_OVERRIDE_BYTES - total {
+            return Err(err("too-big", format!("{rel} ({size} bytes) exceeds the 512 MiB file or 1 GiB total limit after {total} bytes. Choose a smaller server pack.")));
+        }
+        total += size;
+    }
+    let mut received = 0u64;
+    for (index, (rel, &i)) in files.iter().enumerate() {
+        let entry = zip.by_index(i).map_err(|e| err("bad-pack", format!("{rel}: {e}")))?;
+        let size = entry.size();
+        let target = root.join(rel);
+        let parent = target.parent().unwrap();
+        fs::create_dir_all(parent).map_err(io_error)?;
+        if !parent.canonicalize().map_err(io_error)?.starts_with(root.canonicalize().map_err(io_error)?) {
+            return Err(err("unsafe", format!("Override escapes server folder: {rel}")));
+        }
+        let mut out = tempfile::NamedTempFile::new_in(parent).map_err(io_error)?;
+        let mut input = entry.take(size + 1);
+        let mut written = 0u64;
+        loop {
+            progress(json!({"stage":"config","name":rel,"index":index+1,"total":files.len(),"received":received,"bytes":total}));
+            let n = std::io::copy(&mut (&mut input).take(8 * 1024 * 1024), &mut out)
+                .map_err(|e| err("bad-pack", format!("Cannot extract {rel} after {written} bytes ({e}). Check disk space or download the pack again.")))?;
+            if n == 0 { break; }
+            written += n;
+            received += n;
+        }
+        if written != size {
+            return Err(err("bad-pack", format!("Damaged override {rel}: expected {size} bytes, got {written}. Download again.")));
+        }
+        out.persist(target).map_err(|e| io_error(e.error))?;
+    }
+    Ok(files.len())
+}
 /// Downloads every planned server mod into `server_dir`, verified by SHA-512, then copies the pack's config overrides. The
-/// Fabric server jar itself is installed by the caller (it knows the version from the plan). `on_progress` gets
+/// server software itself is installed by the caller (it knows the version from the plan). `on_progress` gets
 /// `{ stage: "download", name, index, total }`, then `{ stage: "config" }`, then `{ stage: "done" }`.
 pub fn install_mods(fetcher: &Fetcher, file: &Path, server_dir: &Path, plan: &Plan, on_progress: &dyn Fn(Value)) -> Result<usize, ModpackError> {
     check_mrpack_path(file)?;
     if !server_dir.is_absolute() {
         return Err(err("bad-pack", "Invalid server folder."));
     }
+    if let Some(s) = plan.skipped.iter().find(|s| matches!(s.reason, "no checksum" | "not on Modrinth")) {
+        return Err(err("download", format!("Cannot verify {} ({}). Choose a pack with Modrinth downloads and SHA-512 hashes.", s.name, s.reason)));
+    }
     let total = plan.downloads.len();
     for (i, d) in plan.downloads.iter().enumerate() {
         let name = d.path.rsplit('/').next().unwrap_or(&d.path);
         on_progress(json!({ "stage": "download", "name": name, "index": i + 1, "total": total }));
+        if !is_safe_rel(&d.path) || !server_path(&d.path) {
+            return Err(err("unsafe", format!("Unsafe download path: {}", d.path)));
+        }
         let target: PathBuf = d.path.split('/').fold(server_dir.to_path_buf(), |p, seg| p.join(seg));
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|e| err("bad-pack", e.to_string()))?;
         }
         let checksum = Checksum { algo: Algo::Sha512, expected: d.sha512.clone() };
-        fetcher.download(&d.url, &target, MAX_SERVER_JAR_BYTES, Some(&checksum), d.bytes, &|_, _| {}).map_err(|e| err("download", e))?;
+        fetcher.download(&d.url, &target, MAX_SERVER_JAR_BYTES, Some(&checksum), d.bytes, &|_, _| {}).map_err(|e| err("download", format!("{}: {e}", d.path)))?;
     }
     on_progress(json!({ "stage": "config" }));
-    copy_overrides(file, server_dir)?;
+    extract(file, server_dir, on_progress)?;
     on_progress(json!({ "stage": "done" }));
     Ok(total)
 }
@@ -286,11 +396,11 @@ mod tests {
     }
 
     #[test]
-    fn fabric_and_quilt_packs_are_accepted_and_forge_is_refused_with_its_own_code() {
+    fn accepts_supported_mod_loaders() {
         assert_eq!(read_dependencies(&json!({ "minecraft": "1.21.4", "fabric-loader": "0.16.9" })).unwrap(), ("1.21.4".into(), false));
         assert_eq!(read_dependencies(&json!({ "minecraft": "1.21.4", "quilt-loader": "0.26.0" })).unwrap(), ("1.21.4".into(), true));
-        assert_eq!(read_dependencies(&json!({ "minecraft": "1.20.1", "forge": "47.2.0" })).unwrap_err().code, "forge");
-        assert_eq!(read_dependencies(&json!({ "minecraft": "1.21.1", "neoforge": "21.1.1" })).unwrap_err().code, "forge");
+        assert_eq!(read_dependencies(&json!({ "minecraft": "1.20.1", "forge": "47.2.0" })).unwrap(), ("1.20.1".into(), false));
+        assert_eq!(read_dependencies(&json!({ "minecraft": "1.21.1", "neoforge": "21.1.1" })).unwrap(), ("1.21.1".into(), false));
         assert_eq!(read_dependencies(&json!({ "minecraft": "1.21.4" })).unwrap_err().code, "not-fabric");
         assert_eq!(read_dependencies(&json!({ "fabric-loader": "0.16.9" })).unwrap_err().code, "bad-pack");
         assert_eq!(read_dependencies(&json!({ "minecraft": "1.21 4", "fabric-loader": "1" })).unwrap_err().code, "bad-pack");
@@ -357,6 +467,12 @@ mod tests {
         let ok = json!({ "formatVersion": 1, "game": "minecraft", "name": "  My\u{7} Pack \n", "dependencies": { "minecraft": "1.21.4", "fabric-loader": "0.16.9" }, "files": [] });
         let plan = plan_from_manifest(&ok).unwrap();
         assert_eq!((plan.name.as_str(), plan.minecraft.as_str(), plan.quilt), ("My Pack", "1.21.4", false));
+        for (ty, build) in [("forge", "54.0.1"), ("neoforge", "21.4.1-beta")] {
+            let mut pack = ok.clone();
+            pack["dependencies"] = json!({"minecraft": "1.21.4", (ty): build});
+            let plan = plan_from_manifest(&pack).unwrap();
+            assert_eq!((plan.server_type.as_str(), plan.loader_version.as_str()), (ty, build));
+        }
         for (bad, code) in [
             (json!({ "game": "terraria", "dependencies": ok["dependencies"], "files": [] }), "bad-pack"),
             (json!({ "formatVersion": 2, "dependencies": ok["dependencies"], "files": [] }), "bad-pack"),

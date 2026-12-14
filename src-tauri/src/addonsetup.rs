@@ -172,7 +172,11 @@ pub fn addons_open_folder(state: &AppState, args: &Value) -> Value {
 
 // ─── Modpack import ─────────────────────────────────────────────────────────
 
-fn modpack_failed(e: modpack::ModpackError) -> Value {
+fn modpack_failed(state: &AppState, e: modpack::ModpackError) -> Value {
+    let line = format!("Modpack import failed [{}]: {:?}", e.code, e.message);
+    eprintln!("{line}");
+    let _ = state.app.emit("server:log", &line);
+    let _ = std::fs::write(state.data_dir.join("last-modpack-error.log"), line);
     json!({ "ok": false, "error": e.message, "code": e.code })
 }
 
@@ -183,10 +187,10 @@ pub async fn modpack_choose(state: &AppState) -> Value {
     let path = file.clone();
     match tokio::task::spawn_blocking(move || modpack::read_plan(&path)).await {
         Ok(Ok(plan)) => json!({
-            "ok": true, "file": file.to_string_lossy(), "name": plan.name, "minecraft": plan.minecraft, "quilt": plan.quilt,
+            "ok": true, "file": file.to_string_lossy(), "name": plan.name, "minecraft": plan.minecraft, "quilt": plan.quilt, "serverType": plan.server_type,
             "install": plan.downloads.len(), "skipped": plan.skipped_json(),
         }),
-        Ok(Err(e)) => modpack_failed(e),
+        Ok(Err(e)) => modpack_failed(state, e),
         Err(e) => json!({ "ok": false, "error": blocking_failed(e), "code": "" }),
     }
 }
@@ -201,7 +205,7 @@ fn int(v: &Value) -> Option<i64> {
     .map(|f| f as i64)
 }
 
-/// Creates a Fabric server from the chosen `.mrpack`: the Fabric server jar, then the pack's server mods and config.
+/// Creates a server from the chosen `.mrpack`: the requested loader, then the pack's server mods and config.
 pub async fn modpack_install(state: &AppState, args: &Value) -> Value {
     let fail = |e: String| json!({ "ok": false, "error": e });
     if state.addons_busy.load(Ordering::SeqCst) {
@@ -224,24 +228,24 @@ pub async fn modpack_install(state: &AppState, args: &Value) -> Value {
     if state.addons_busy.swap(true, Ordering::SeqCst) {
         return fail("Already installing — one moment.".into());
     }
-    let (dir, created_here) = match given_dir {
-        Some(d) => {
-            let new = !d.exists();
-            (d, new)
-        }
-        None => (crate::serversetup::fresh_server_dir(state), true),
-    };
+    let dir = given_dir.unwrap_or_else(|| crate::serversetup::fresh_server_dir(state));
     let app = state.app.clone();
     let progress = move |p: Value| {
         let _ = app.emit("install:progress", p);
     };
+    let installer_app = state.app.clone();
     let (file2, dir2) = (file.clone(), dir.clone());
     let result = tokio::task::spawn_blocking(move || -> Result<(modpack::Plan, usize, Option<String>), modpack::ModpackError> {
         let plan = modpack::read_plan(&file2)?; // read again: the file could have changed since it was chosen
-        server_install::assert_folder_empty_for_install(&dir2).map_err(|m| modpack::ModpackError { code: "folder", message: m })?;
+        let stage = modpack::ServerStage::new(&dir2)?;
+        let dir2 = stage.path();
         let (fetcher, endpoints) = crate::serversetup::services();
-        let req = server_install::InstallFiles { dir: &dir2, server_type: "fabric", version: &plan.minecraft, port, properties: &[] };
-        let resolved = server_install::install_server_files(&req, &fetcher, &endpoints, &|ph| {
+        let req = server_install::InstallFiles { dir: dir2, server_type: &plan.server_type, version: &plan.minecraft, port, properties: &[] };
+        use tauri::Manager;
+        let state = installer_app.state::<AppState>();
+        let java = tauri::async_runtime::block_on(crate::javasetup::installer_java(&state, &plan.server_type, &plan.minecraft))
+            .map_err(|message| modpack::ModpackError { code: "java", message })?;
+        let resolved = server_install::install_with_java(&req, &fetcher, &endpoints, &java, Some(&plan.loader_version), &|ph| {
             progress(match ph {
                 server_install::Phase::Resolving => json!({ "phase": "resolving" }),
                 server_install::Phase::Downloading { received, total } => json!({ "phase": "downloading", "received": received, "total": total }),
@@ -250,11 +254,13 @@ pub async fn modpack_install(state: &AppState, args: &Value) -> Value {
         })
         .map_err(|m| modpack::ModpackError { code: "install", message: m })?;
         progress(json!({ "phase": "mods", "index": 0, "total": plan.downloads.len() }));
-        let count = modpack::install_mods(&fetcher, &file2, &dir2, &plan, &|p| {
+        let count = modpack::install_mods(&fetcher, &file2, dir2, &plan, &|p| {
             let mut p = p;
             p["phase"] = json!("mods");
             progress(p)
         })?;
+        progress(json!({"phase":"publishing"}));
+        stage.publish()?;
         Ok((plan, count, resolved.build))
     })
     .await;
@@ -262,19 +268,16 @@ pub async fn modpack_install(state: &AppState, args: &Value) -> Value {
 
     let (plan, count, build) = match result {
         Ok(Ok(done)) => done,
-        Ok(Err(e)) => {
-            // A folder this import created is removed again, so a retry is not blocked by a half-finished server.
-            if created_here && e.code != "folder" {
-                let _ = std::fs::remove_dir_all(&dir);
-            }
-            return modpack_failed(e);
-        }
+        Ok(Err(e)) => return modpack_failed(state, e),
         Err(e) => return fail(blocking_failed(e)),
     };
     let name = name_arg.or_else(|| Some(plan.name.clone()).filter(|n| !n.is_empty())).unwrap_or_else(|| "Modpack server".into());
-    let profile = match profiles::create(&state.data_dir, &json!({ "name": name, "type": "fabric", "version": plan.minecraft, "serverDir": dir.to_string_lossy(), "port": port, "minRamMb": min_ram, "maxRamMb": max_ram, "build": build })) {
+    let profile = match profiles::create(&state.data_dir, &json!({ "name": name, "type": plan.server_type, "version": plan.minecraft, "serverDir": dir.to_string_lossy(), "port": port, "minRamMb": min_ram, "maxRamMb": max_ram, "build": build })) {
         Ok(p) => p,
-        Err(e) => return fail(e),
+        Err(e) => return modpack_failed(state, modpack::ModpackError {
+            code: "profile",
+            message: format!("Server files were installed in {}, but the profile could not be saved ({e}). Use Import Existing Server.", dir.display()),
+        }),
     };
     let _ = state.app.emit("install:progress", json!({ "phase": "done" }));
     json!({ "ok": true, "profile": profile, "modsInstalled": count, "skipped": plan.skipped_json() })
@@ -320,7 +323,7 @@ async fn bedrock_set_inner(state: &AppState, profile: &Value, id: &str, enabled:
     let (dir, ty, version) = (dir_of(profile), profile["type"].as_str().unwrap_or_default().to_string(), profile["version"].as_str().unwrap_or_default().to_string());
     if enabled {
         if !bedrock_install::supported(&ty) {
-            return fail("Bedrock players need a Paper or Fabric server.");
+            return fail("VoxelPort offers Geyser only for Paper and Fabric.");
         }
         let app = state.app.clone();
         let (dir2, ty2) = (dir.clone(), ty.clone());

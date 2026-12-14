@@ -10,7 +10,7 @@ use voxelport_core::{bds, StartConfig, Status};
 
 use voxelport_core::profiles;
 
-use crate::{addonsetup, appmisc, legacyimport, updatesetup, backupservice, catalog, discord, insights, javasetup, secrets, serverconfig, serversetup, sleepservice, sys, tunnelsetup, webcontrol, AppState};
+use crate::{addonsetup, appmisc, legacyimport, updatesetup, backupservice, catalog, discord, insights, javasetup, secrets, serverconfig, serversetup, sleepservice, sys, tunnelsetup, AppState};
 
 /// Every channel the screens can call (generated from preload.js). Anything else is refused.
 const KNOWN: &[&str] = include!("channels.in");
@@ -20,8 +20,13 @@ pub async fn ipc(state: State<'_, AppState>, channel: String, args: Value) -> Re
     if !KNOWN.contains(&channel.as_str()) {
         return Err(format!("Unknown channel: {channel}"));
     }
+    // Long jobs (installing a server, a modpack, Java, a version change, bringing old data over) count as busy, so an automatic
+    // update never restarts the app in the middle of one.
+    let _busy = LONG_JOBS.contains(&channel.as_str()).then(|| crate::updatesetup::BusyGuard::new(&state));
     dispatch(&state, &channel, args).await
 }
+
+const LONG_JOBS: &[&str] = &["server:install", "server:changeVersion", "modpack:install", "java:install", "legacy:run", "addons:install", "server:import"];
 
 fn str_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args.get(key).and_then(Value::as_str)
@@ -75,6 +80,8 @@ async fn dispatch(state: &AppState, channel: &str, args: Value) -> Result<Value,
         }
         "discord:signOut" => Ok(discord::sign_out(state).await),
         "discord:openInvite" => Ok(discord::open_invite(state)),
+        // The Account screen manages the account in the app (see discord::account_api for which calls it may make).
+        "account:api" => Ok(discord::account_api(state, str_arg(&args, "method").unwrap_or(""), str_arg(&args, "path").unwrap_or(""), args.get("body").cloned()).await),
         "identity:save" | "identity:restore" | "identity:delete" => {
             let passphrase = args.get("passphrase").and_then(Value::as_str).or_else(|| args.as_str()).unwrap_or("");
             Ok(discord::identity(state, channel.trim_start_matches("identity:"), passphrase).await)
@@ -169,12 +176,6 @@ async fn dispatch(state: &AppState, channel: &str, args: Value) -> Result<Value,
         "server:profiles:get" => Ok(str_arg(&args, "id").and_then(|id| profiles::get(&state.data_dir, id)).unwrap_or(Value::Null)),
         "server:state" => Ok(app_state(state)),
 
-        "webcontrol:get" => Ok(webcontrol::get(state)),
-        "webcontrol:set" => Ok(webcontrol::set(state, &args)),
-        "webcontrol:inviteList" => Ok(webcontrol::invite_list(state).await),
-        "webcontrol:inviteCreate" => Ok(webcontrol::invite_create(state, &args).await),
-        "webcontrol:inviteRemove" => Ok(webcontrol::invite_remove(state, &args).await),
-        "webcontrol:openDashboard" => Ok(webcontrol::open_dashboard()),
 
         "server:start" => start_server(state, &args).await,
         "server:stop" => {
@@ -239,7 +240,8 @@ pub async fn start_profile(state: &AppState, id: &str, retried: bool) -> Result<
     // server, fetch the right one first (the screens see "starting" meanwhile).
     let min_major = profile["javaMajor"].as_u64().unwrap_or(0) as u32;
     let version = profile["version"].as_str();
-    let mut java = javasetup::resolve(state, version, min_major).await;
+    let server_type = profile["type"].as_str().unwrap_or_default();
+    let mut java = javasetup::resolve_server(state, server_type, version, min_major).await;
     if !java.satisfied {
         state.preparing_java.store(true, Ordering::SeqCst);
         emit_app_state(state);
@@ -252,7 +254,7 @@ pub async fn start_profile(state: &AppState, id: &str, retried: bool) -> Result<
         let required = java.required;
         let mut failure = installed.err();
         if failure.is_none() {
-            java = javasetup::resolve(state, version, min_major).await;
+            java = javasetup::resolve_server(state, server_type, version, min_major).await;
             if !java.satisfied {
                 failure = Some("it did not start".to_string());
             }
@@ -278,6 +280,13 @@ pub async fn start_profile(state: &AppState, id: &str, retried: bool) -> Result<
         },
         retried,
     );
+    if let Some(ty @ ("forge" | "neoforge")) = profile["type"].as_str() {
+        let build = profile["build"].as_str().unwrap_or_default();
+        if let Err(error) = voxelport_core::server_install::forge_args(&cfg.server_dir, ty, build) {
+            return Ok(json!({ "ok": false, "error": error }));
+        }
+        cfg.loader = Some((ty.into(), build.into()));
+    }
     cfg.java_path = java.java_path;
     cfg.bedrock = tunnelsetup::bedrock_for_start(state, &profile);
     // If this start is the restart that the voice status asked for, say that voice chat is now active.

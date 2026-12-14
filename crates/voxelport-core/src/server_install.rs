@@ -157,19 +157,36 @@ pub struct InstallFiles<'a> {
 /// EULA and a fresh `server.properties`. Blocking. Nothing is written until the folder is known to hold no server; a
 /// jar that is the wrong version is deleted; and a folder this call created is removed again if the install fails.
 pub fn install_server_files(req: &InstallFiles, fetcher: &Fetcher, endpoints: &Endpoints, on_phase: &dyn Fn(Phase)) -> Result<Resolved, String> {
+    install_with_java(req, fetcher, endpoints, Path::new("java"), None, on_phase)
+}
+
+/// The same with a pinned loader version (a modpack's Fabric, Forge or NeoForge version), using `java`.
+pub fn install_with_loader(req: &InstallFiles, fetcher: &Fetcher, endpoints: &Endpoints, on_phase: &dyn Fn(Phase), loader: Option<&str>) -> Result<Resolved, String> {
+    install_with_java(req, fetcher, endpoints, Path::new("java"), loader, on_phase)
+}
+
+/// Installs with this Java (Forge and NeoForge run their installer with it) and, when given, this exact loader version.
+pub fn install_with_java(req: &InstallFiles, fetcher: &Fetcher, endpoints: &Endpoints, java: &Path, pin: Option<&str>, on_phase: &dyn Fn(Phase)) -> Result<Resolved, String> {
     assert_folder_empty_for_install(req.dir)?; // before anything is downloaded or written
     let created = !req.dir.exists();
     fs::create_dir_all(req.dir).map_err(|e| format!("Could not create the server folder: {e}"))?;
-    let result = install_into(req, fetcher, endpoints, on_phase);
+    let result = install_into(req, fetcher, endpoints, java, pin, on_phase);
     if result.is_err() && created {
         let _ = fs::remove_dir(req.dir); // only succeeds if it is empty again
     }
     result
 }
 
-fn install_into(req: &InstallFiles, fetcher: &Fetcher, endpoints: &Endpoints, on_phase: &dyn Fn(Phase)) -> Result<Resolved, String> {
+fn install_into(req: &InstallFiles, fetcher: &Fetcher, endpoints: &Endpoints, java: &Path, pin: Option<&str>, on_phase: &dyn Fn(Phase)) -> Result<Resolved, String> {
     on_phase(Phase::Resolving);
-    let resolved = mc_versions::resolve_download(fetcher, endpoints, req.server_type, req.version)?;
+    let forge = matches!(req.server_type, "forge" | "neoforge");
+    let resolved = if forge {
+        mc_versions::resolve_installer(fetcher, endpoints, req.server_type, req.version, pin)?
+    } else if let ("fabric", Some(v)) = (req.server_type, pin) {
+        mc_versions::resolve_fabric(fetcher, endpoints, req.version, Some(v))?
+    } else {
+        mc_versions::resolve_download(fetcher, endpoints, req.server_type, req.version)?
+    };
 
     on_phase(Phase::Downloading { received: 0, total: 0 });
     let jar = req.dir.join(resolved.file_name);
@@ -178,22 +195,55 @@ fn install_into(req: &InstallFiles, fetcher: &Fetcher, endpoints: &Endpoints, on
     // The jar must really be the selected Minecraft version. A Fabric launcher jar carries none ("can't verify from
     // the jar"), which is accepted for Fabric only.
     on_phase(Phase::Verifying);
-    let in_jar = read_jar_minecraft_version(&jar).ok().flatten();
-    match &in_jar {
-        Some(v) if v != req.version => {
-            let _ = fs::remove_file(&jar);
-            return Err(format!("Downloaded server is Minecraft {v}, not the {} you selected. Nothing was installed.", req.version));
+    if forge {
+        let mut cmd = std::process::Command::new(java);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
         }
-        None if req.server_type != "fabric" => {
-            let _ = fs::remove_file(&jar);
-            return Err(format!("Couldn't read the Minecraft version from the downloaded {} server to confirm it is {}. Nothing was installed.", req.server_type, req.version));
+        let status = cmd.current_dir(req.dir).args(["-jar", resolved.file_name, "--installServer"])
+            .status().map_err(|e| format!("Could not run the {} installer: {e}", req.server_type))?;
+        if !status.success() {
+            return Err(format!("The {} installer failed ({status}). Check installer.jar.log in the server folder.", req.server_type));
         }
-        _ => {}
+        forge_args(req.dir, req.server_type, resolved.build.as_deref().unwrap_or_default())?;
+        fs::create_dir_all(req.dir.join("mods")).map_err(|e| e.to_string())?;
+        let _ = fs::remove_file(&jar);
+    } else {
+        let in_jar = read_jar_minecraft_version(&jar).ok().flatten();
+        match &in_jar {
+            Some(v) if v != req.version => {
+                let _ = fs::remove_file(&jar);
+                return Err(format!("Downloaded server is Minecraft {v}, not the {} you selected. Nothing was installed.", req.version));
+            }
+            None if req.server_type != "fabric" => {
+                let _ = fs::remove_file(&jar);
+                return Err(format!("Couldn't read the Minecraft version from the downloaded {} server to confirm it is {}. Nothing was installed.", req.server_type, req.version));
+            }
+            _ => {}
+        }
     }
-
     write_eula(req.dir).map_err(|e| e.to_string())?;
     write_server_properties(req.dir, req.port, req.properties).map_err(|e| e.to_string())?;
     Ok(resolved)
+}
+
+pub fn forge_args(dir: &Path, ty: &str, build: &str) -> Result<String, String> {
+    let group = match ty {
+        "forge" => "net/minecraftforge/forge",
+        "neoforge" => "net/neoforged/neoforge",
+        _ => return Err("Unknown loader.".into()),
+    };
+    if !build.starts_with(|c: char| c.is_ascii_digit()) || !build.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
+        return Err(format!("Invalid {ty} build."));
+    }
+    let platform = if cfg!(windows) { "win" } else { "unix" };
+    let path = format!("libraries/{group}/{build}/{platform}_args.txt");
+    if !dir.join(&path).is_file() {
+        return Err(format!("Missing {path}. Reinstall {ty}. Legacy jar-only Forge is unsupported."));
+    }
+    Ok(path)
 }
 
 #[cfg(test)]

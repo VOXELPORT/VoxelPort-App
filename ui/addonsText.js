@@ -13,16 +13,16 @@
     return `${trim(v / 1e9)}B`;
   }
 
-  /** Paper takes plugins, Fabric takes mods. Anything else (Vanilla) takes neither. */
+  /** Paper takes plugins. Fabric, Forge and NeoForge take mods. */
   function kind(type) {
     if (type === 'paper') return 'plugins';
-    if (type === 'fabric') return 'mods';
+    if (['fabric', 'forge', 'neoforge'].includes(type)) return 'mods';
     return '';
   }
 
   /** The screen's words for this kind of server. @returns {object} title, button, intro, search, folder */
   function words(type, t) {
-    if (type === 'fabric') {
+    if (['fabric', 'forge', 'neoforge'].includes(type)) {
       return {
         title: t('MODS'),
         button: t('Mods'),

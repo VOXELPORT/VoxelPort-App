@@ -1,4 +1,4 @@
-//! Plugins (Paper) and mods (Fabric) from Modrinth: search, install with the libraries they need, and remove. Ported from
+//! Plugins and mods from Modrinth: search, install with the libraries they need, and remove. Ported from
 //! `addons.js`.
 //!
 //! Everything that comes from Modrinth is treated as untrusted text: it is only ever shown as text, file names must be plain
@@ -47,17 +47,17 @@ impl From<String> for AddonError {
     }
 }
 
-/// Vanilla can't load either; Paper takes plugins, Fabric takes mods.
+/// Vanilla can't load either; Paper takes plugins and the mod loaders take mods.
 pub fn supported(server_type: &str) -> bool {
-    matches!(server_type, "paper" | "fabric")
+    matches!(server_type, "paper" | "fabric" | "forge" | "neoforge")
 }
 
 pub fn loaders_for(server_type: &str) -> &'static [&'static str] {
-    if server_type == "fabric" { &["fabric"] } else { &["paper", "spigot", "bukkit"] }
+    match server_type { "fabric" => &["fabric"], "forge" => &["forge"], "neoforge" => &["neoforge"], _ => &["paper", "spigot", "bukkit"] }
 }
 
 pub fn folder_for(server_type: &str) -> &'static str {
-    if server_type == "fabric" { "mods" } else { "plugins" }
+    if matches!(server_type, "fabric" | "forge" | "neoforge") { "mods" } else { "plugins" }
 }
 
 /// `[\w.+-]{1,40}`, ASCII.
@@ -70,7 +70,7 @@ fn check_dir(dir: &Path) -> Result<(), String> {
 }
 
 fn check_type(server_type: &str) -> Result<(), String> {
-    if supported(server_type) { Ok(()) } else { Err("Plugins and mods need a Paper or Fabric server.".into()) }
+    if supported(server_type) { Ok(()) } else { Err("Plugins and mods need Paper, Fabric, Forge or NeoForge.".into()) }
 }
 
 fn check_project(id: &str) -> Result<(), String> {
@@ -95,7 +95,7 @@ pub fn search(m: &Modrinth, server_type: &str, version: &str, query: &str, any_v
     let q: String = query.trim().chars().take(100).collect();
     let off = if (0..=1000).contains(&offset) { offset } else { 0 };
     let mut facets: Vec<Vec<String>> = vec![
-        if server_type == "fabric" { vec!["project_type:mod".into()] } else { vec!["project_type:mod".into(), "project_type:plugin".into()] },
+        if matches!(server_type, "fabric" | "forge" | "neoforge") { vec!["project_type:mod".into()] } else { vec!["project_type:mod".into(), "project_type:plugin".into()] },
         loaders_for(server_type).iter().map(|l| format!("categories:{l}")).collect(),
     ];
     if !any_version && is_mc_version(version) {
@@ -195,7 +195,7 @@ impl Install<'_, '_> {
         }
         let req = self.req;
         (self.on_progress)(json!({ "stage": "resolve", "title": name }));
-        let loader_name = if req.server_type == "fabric" { "Fabric" } else { "Paper" };
+        let loader_name = match req.server_type { "fabric" => "Fabric", "forge" => "Forge", "neoforge" => "NeoForge", _ => "Paper" };
         let who = if name.is_empty() { "It".to_string() } else { name.to_string() };
         let v = best_version(self.m, id, req.server_type, req.version)?.ok_or_else(|| format!("{who} has no {loader_name} version for Minecraft {}.", req.version))?;
 
@@ -312,10 +312,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_paper_and_fabric_take_add_ons_and_each_has_its_folder() {
+    fn add_ons_use_the_right_folder_and_loader() {
         assert!(supported("paper") && supported("fabric") && !supported("vanilla") && !supported(""));
         assert_eq!((folder_for("paper"), folder_for("fabric")), ("plugins", "mods"));
         assert_eq!(loaders_for("fabric"), &["fabric"]);
+        for ty in ["forge", "neoforge"] {
+            assert!(supported(ty));
+            assert_eq!(folder_for(ty), "mods");
+            assert_eq!(loaders_for(ty), &[ty]);
+        }
         assert_eq!(loaders_for("paper"), &["paper", "spigot", "bukkit"]);
     }
 

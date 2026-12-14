@@ -67,6 +67,10 @@ pub struct Snapshot {
     pub discord_name: Option<String>,
     pub standing: Option<Standing>,
     pub identity_backup: Option<BackupInfo>,
+    /// Why the device this app runs as could not be linked to the account (it then has no plan rank on the relays).
+    pub link_error: Option<String>,
+    /// The account's Discord picture (an https://cdn.discordapp.com/avatars/ address), or None for the default one.
+    pub avatar: Option<String>,
 }
 
 #[derive(Default)]
@@ -79,6 +83,8 @@ struct State {
     discord_name: Option<String>,
     standing: Option<Standing>,
     identity_backup: Option<BackupInfo>,
+    link_error: Option<String>,
+    avatar: Option<String>,
 }
 
 struct FlowHandle {
@@ -165,6 +171,8 @@ impl AppAccount {
             discord_name: s.discord_name.clone(),
             standing: s.standing.clone(),
             identity_backup: s.identity_backup.clone(),
+            link_error: s.link_error.clone(),
+            avatar: s.avatar.clone(),
         }
     }
 
@@ -213,7 +221,15 @@ impl AppAccount {
             Some(s) => s,
             None => return,
         };
-        match self.inner.call("GET", "/api/app/status", None, Some(&session)).await {
+        // The status of the device this app runs as now, which can differ from the one it signed in with (importing the old
+        // app's ID or restoring an address backup swaps the token): the service links it to the account if needed, so the
+        // relays get the account's rank for it. An older service without that route is asked for the plain status.
+        let token = self.inner.device_token.lock().unwrap().clone();
+        let mut reply = self.inner.call("POST", "/api/app/device", Some(json!({ "deviceToken": token })), Some(&session)).await;
+        if matches!(&reply, Ok(r) if matches!(r.status, 400 | 404 | 405)) {
+            reply = self.inner.call("GET", "/api/app/status", None, Some(&session)).await;
+        }
+        match reply {
             Err(()) => self.inner.state.lock().unwrap().status_error = Some(StatusError::Unreachable),
             // The server no longer knows this session (signed out elsewhere, or the account was removed).
             Ok(r) if r.status == 401 => {
@@ -233,8 +249,11 @@ impl AppAccount {
                         s.discord_name = Some(n.to_string());
                     }
                     read_standing(&mut s, &r.json);
+                    read_avatar(&mut s, &r.json);
                     read_backup(&mut s, &r.json);
                     read_config(&mut s, &r.json, now);
+                    // Why this device is not linked to the account (and so has no plan rank on the relays), if it is not.
+                    s.link_error = r.json["linkError"].as_str().filter(|e| !e.is_empty()).map(str::to_string);
                 }
                 let _ = self.inner.save();
             }
@@ -348,6 +367,17 @@ impl AppAccount {
     }
 }
 
+/// The Discord picture the accounts service reported, kept only if it is a Discord CDN avatar address.
+fn read_avatar(s: &mut State, j: &Value) {
+    if j.get("avatar").is_some() {
+        s.avatar = j["avatar"].as_str().filter(|u| is_avatar(u)).map(str::to_string);
+    }
+}
+
+pub fn is_avatar(u: &str) -> bool {
+    u.len() < 200 && u.strip_prefix("https://cdn.discordapp.com/avatars/").is_some_and(|rest| rest.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._?=".contains(&b)))
+}
+
 fn read_standing(s: &mut State, j: &Value) {
     if let (Some(id), Some(rank)) = (j["plan"]["id"].as_str(), j["rank"].as_str()) {
         s.standing = Some(Standing { plan_id: id.to_string(), plan_name: j["plan"]["name"].as_str().unwrap_or("").to_string(), rank: rank.to_string() });
@@ -387,6 +417,7 @@ impl Inner {
         if let Some(n) = record["discordName"].as_str() {
             s.discord_name = Some(n.to_string());
         }
+        read_avatar(&mut s, &record);
         read_standing(&mut s, &json!({ "plan": record["standing"]["plan"], "rank": record["standing"]["rank"] }));
     }
 
@@ -400,6 +431,7 @@ impl Inner {
         };
         record.insert("lastGood".into(), s.last_good.as_ref().map(|g| json!({ "member": g.member, "at": g.at })).unwrap_or(Value::Null));
         record.insert("discordName".into(), json!(s.discord_name));
+        record.insert("avatar".into(), json!(s.avatar));
         record.insert("standing".into(), s.standing.as_ref().map(|g| json!({ "plan": { "id": g.plan_id, "name": g.plan_name }, "rank": g.rank })).unwrap_or(Value::Null));
         drop(s);
         if let Some(dir) = self.file.parent() {
@@ -426,7 +458,8 @@ impl Inner {
         let url = format!("{}{}", self.base_url, path);
         let auth = session.map(|s| format!("Bearer {s}"));
         tokio::task::spawn_blocking(move || {
-            let agent = ureq::AgentBuilder::new().redirects(0).timeout(timeout).build();
+            // The accounts service tells this app from the old Electron one (and counts versions) by this name.
+            let agent = ureq::AgentBuilder::new().redirects(0).timeout(timeout).user_agent(concat!("VoxelPort-Desktop/", env!("CARGO_PKG_VERSION"))).build();
             let mut req = agent.request(method, &url).set("content-type", "application/json");
             if let Some(a) = &auth {
                 req = req.set("authorization", a);
@@ -512,6 +545,7 @@ impl Inner {
             s.status_error = None;
             s.last_good = Some(LastGood { member, at: now });
             read_standing(&mut s, &j);
+            read_avatar(&mut s, &j);
             read_backup(&mut s, &j);
             read_config(&mut s, &j, now);
         }

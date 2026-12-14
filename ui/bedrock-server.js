@@ -11,7 +11,7 @@
 
   const isType = (type) => type === TYPE;
   const isProfile = (profile) => Boolean(profile) && profile.type === TYPE;
-  const typeName = (type) => ({ vanilla: 'Vanilla', paper: 'Paper', fabric: 'Fabric', [TYPE]: 'Bedrock Server' }[type] || type);
+  const typeName = (type) => ({ vanilla: 'Vanilla', paper: 'Paper', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', [TYPE]: 'Bedrock Server' }[type] || type);
 
   /** Remembers what an element said before this file changed it, so the Java words can be put back. */
   function swapText(el, bedrockText, bedrock) {

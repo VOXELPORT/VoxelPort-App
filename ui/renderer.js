@@ -244,6 +244,12 @@ window.vp.on('update:downloaded', (version) => {
   updateBanner.classList.remove('hidden');
 });
 window.vp.on('update:error', () => { /* background check failure — nothing actionable for the user */ });
+// The app installs a downloaded update by itself once nothing is running (updatesetup.rs): say so just before it restarts.
+window.vp.on('update:auto', () => {
+  updateBannerText.textContent = t('Updating VoxelPort… it will reopen in a moment.');
+  updateInstallBtn.classList.add('hidden');
+  updateBanner.classList.remove('hidden');
+});
 
 updateInstallBtn.addEventListener('click', async () => {
   updateInstallBtn.disabled = true;

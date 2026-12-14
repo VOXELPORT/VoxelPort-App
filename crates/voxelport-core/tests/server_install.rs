@@ -48,7 +48,7 @@ impl Server {
     }
     fn endpoints(&self) -> Endpoints {
         let base = format!("http://127.0.0.1:{}", self.port);
-        Endpoints { vanilla_manifest: format!("{base}/mojang/version_manifest_v2.json"), paper_api: format!("{base}/paper"), fabric_meta: format!("{base}/fabric") }
+        Endpoints { vanilla_manifest: format!("{base}/mojang/version_manifest_v2.json"), paper_api: format!("{base}/paper"), fabric_meta: format!("{base}/fabric"), forge: format!("{base}/forge"), neoforge: format!("{base}/neoforge") }
     }
     fn close(&self) {
         self.stop.store(true, Ordering::SeqCst);
@@ -120,6 +120,7 @@ fn start(w: World) -> Server {
             "/fabric/versions/game" => j(json!([{ "version": "1.21.4", "stable": true }, { "version": "24w01a", "stable": false }])),
             "/fabric/versions/loader/1.21.4" => j(json!([{ "loader": { "version": "0.16.9", "stable": false } }, { "loader": { "version": "0.16.8", "stable": true } }])),
             "/fabric/versions/installer" => j(json!([{ "version": "1.0.1", "stable": true }, { "version": "0.9", "stable": false }])),
+            "/fabric/versions/loader/1.21.4/0.16.9/1.0.1/server/jar" |
             "/fabric/versions/loader/1.21.4/0.16.8/1.0.1/server/jar" => (200, w.fabric_jar.clone()),
             _ => (404, b"no".to_vec()),
         }
@@ -144,7 +145,7 @@ fn version_lists_are_filtered_and_ordered_like_electron() {
     assert_eq!(list_versions(&f, &ep, "vanilla").unwrap(), ["1.21.4", "1.20.1", "old"], "releases only, in the manifest's order");
     assert_eq!(list_versions(&f, &ep, "paper").unwrap(), ["1.21.4", "1.21.3", "1.20.6"], "newest group first, as published (not alphabetical)");
     assert_eq!(list_versions(&f, &ep, "fabric").unwrap(), ["1.21.4"], "stable only");
-    assert_eq!(list_versions(&f, &ep, "forge").unwrap_err(), "Unknown server type: forge");
+    assert_eq!(list_versions(&f, &ep, "unknown").unwrap_err(), "Unknown server type: unknown");
     srv.close();
 }
 
@@ -212,6 +213,11 @@ fn paper_and_fabric_install_too_and_fabric_needs_no_version_file() {
     let b = dir.path().join("fabric");
     let r = install_server_files(&req(&b, "fabric", "1.21.4", &[]), &fetcher(), &srv.endpoints(), &|_| {}).unwrap();
     assert!(b.join("server.jar").is_file() && r.build.is_some());
+    let pinned = dir.path().join("pinned");
+    let r = voxelport_core::server_install::install_with_loader(
+        &req(&pinned, "fabric", "1.21.4", &[]), &fetcher(), &srv.endpoints(), &|_| {}, Some("0.16.9"),
+    ).unwrap();
+    assert_eq!(r.build.as_deref(), Some("loader 0.16.9 / installer 1.0.1"));
     srv.close();
 }
 
@@ -288,5 +294,42 @@ fn a_service_error_is_reported_with_the_address_that_failed() {
     let srv = Server::start(|_| (503, b"down".to_vec()));
     let err = list_versions(&fetcher(), &srv.endpoints(), "vanilla").unwrap_err();
     assert!(err.contains("HTTP 503") && err.contains("version_manifest_v2.json"), "{err}");
+    srv.close();
+}
+
+#[test]
+fn maven_versions_resolve_to_verified_installers() {
+    let srv = Server::start(|path| match path.trim_end_matches(".sha1") {
+        "/forge/maven-metadata.xml" => (200, b"<version>1.20.1-47.1.0</version><version>1.20.1-47.10.0</version>".to_vec()),
+        "/neoforge/maven-metadata.xml" => (200, b"<version>21.1.123</version>".to_vec()),
+        "/forge/1.20.1-47.10.0/forge-1.20.1-47.10.0-installer.jar"
+        | "/neoforge/21.1.123/neoforge-21.1.123-installer.jar" => {
+            let body = path.split('/').nth(1).unwrap().as_bytes();
+            (200, if path.ends_with(".sha1") { sha1(body).into_bytes() } else { body.to_vec() })
+        },
+        _ => (404, vec![]),
+    });
+    let (f, ep) = (fetcher(), srv.endpoints());
+    for (ty, mc, build) in [("forge", "1.20.1", "1.20.1-47.10.0"), ("neoforge", "1.21.1", "21.1.123")] {
+        assert_eq!(list_versions(&f, &ep, ty).unwrap(), [mc]);
+        let result = resolve_download(&f, &ep, ty, mc).unwrap();
+        assert_eq!(result.build.as_deref(), Some(build));
+        assert!(result.url.ends_with(&format!("/{build}/{ty}-{build}-installer.jar")));
+        assert_eq!(result.checksum.unwrap().expected, sha1(ty.as_bytes()));
+
+        let dir = tempfile::tempdir().unwrap();
+        let java = Path::new(env!("CARGO_BIN_EXE_vp-fake-installer"));
+        let installed = voxelport_core::server_install::install_with_java(
+            &req(dir.path(), ty, mc, &[]), &f, &ep, java, None, &|_| {},
+        ).unwrap();
+        assert!(dir.path().join("mods").is_dir());
+        assert!(dir.path().join("server.properties").is_file());
+        assert!(!dir.path().join("installer.jar").exists());
+        let mut cfg = voxelport_core::server_process::StartConfig::new(dir.path(), 512, 2048);
+        cfg.loader = Some((ty.into(), installed.build.unwrap()));
+        let (_, args) = voxelport_core::server_process::build_command(&cfg).unwrap();
+        assert!(args.iter().any(|a| a.starts_with("@libraries/") && a.contains(build)));
+    }
+    assert!(resolve_download(&f, &ep, "forge", "1.12.2").unwrap_err().contains("Legacy"));
     srv.close();
 }

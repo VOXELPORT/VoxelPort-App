@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use voxelport_core::updater::{Backend, BoxFut, Event, Updater};
 
@@ -184,6 +184,66 @@ pub async fn update_check(state: &AppState) -> Value {
     result.to_json()
 }
 
+/// Counts a long job (see ipc.rs) for as long as it lives.
+pub struct BusyGuard<'a>(&'a AppState);
+impl<'a> BusyGuard<'a> {
+    pub fn new(state: &'a AppState) -> Self {
+        state.long_jobs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Self(state)
+    }
+}
+impl Drop for BusyGuard<'_> {
+    fn drop(&mut self) {
+        self.0.long_jobs.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Nothing would be interrupted by a restart: no server running or starting, no public tunnel, no install, import, backup or
+/// add-on job.
+fn idle(state: &AppState) -> bool {
+    use std::sync::atomic::Ordering::SeqCst;
+    !state.server.is_running()
+        && !state.tunnels.any_live()
+        && !state.preparing_java.load(SeqCst)
+        && !state.addons_busy.load(SeqCst)
+        && !state.bedrock_busy.load(SeqCst)
+        && state.long_jobs.load(SeqCst) == 0
+        && crate::backupservice::none_busy(state)
+}
+
+const AUTO_LOOK_EVERY: Duration = Duration::from_secs(60);
+/// The app has to stay idle this many looks in a row (so a person who just stopped a server, or is about to start one, is not
+/// cut off).
+const AUTO_IDLE_LOOKS: u32 = 3;
+
+/// Installs a downloaded update by itself, because people rarely press the button: only once the app has been idle for a few
+/// minutes, so a running server, a public tunnel or an install is never cut off. The app reopens on the new version. A release
+/// build only; a development build never replaces itself.
+pub async fn auto_install(app: tauri::AppHandle) {
+    if cfg!(debug_assertions) && std::env::var("VOXELPORT_AUTO_UPDATE").is_err() {
+        return;
+    }
+    let mut idle_looks = 0;
+    loop {
+        tokio::time::sleep(AUTO_LOOK_EVERY).await;
+        let state = app.state::<AppState>();
+        if !state.updater.ready_to_install() || !idle(&state) {
+            idle_looks = 0;
+            continue;
+        }
+        idle_looks += 1;
+        if idle_looks < AUTO_IDLE_LOOKS {
+            continue;
+        }
+        let _ = app.emit("update:auto", ());
+        tokio::time::sleep(Duration::from_secs(3)).await; // the page shows "Updating VoxelPort…" first
+        if idle(&state) {
+            let _ = apply(&state).await;
+        }
+        idle_looks = 0;
+    }
+}
+
 /// Applying a downloaded update quits and relaunches the app. Never done silently while a server runs or the address is public:
 /// the person is asked first, and the server is saved and stopped before the installer starts.
 pub async fn update_install(state: &AppState) -> Value {
@@ -198,6 +258,14 @@ pub async fn update_install(state: &AppState) -> Value {
         if !dialogs::confirm_switch(&state.app, title, detail, labels).await {
             return json!({ "ok": false, "cancelled": true });
         }
+    }
+    apply(state).await
+}
+
+/// Stops what is running and starts the installer (which ends this app and reopens it on the new version).
+async fn apply(state: &AppState) -> Value {
+    if !state.updater.ready_to_install() {
+        return json!({ "ok": false });
     }
     // The installer ends this app straight away, so a running server must already be saved and stopped. No "stop" backup is made.
     state.closing.store(true, std::sync::atomic::Ordering::SeqCst);

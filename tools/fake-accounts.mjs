@@ -19,7 +19,11 @@ const log = [];
 const control = { queue: [], nextId: 1, results: [], report: null, polls: { started: 0, finished: 0 }, perk: true, watching: false, hold: 300, invites: [], nextInvite: 1, vps: new Set() };
 
 const send = (res, status, obj) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
-const standing = { plan: { id: 'free', name: 'Free' }, rank: 'free' };
+let standing = { plan: { id: 'free', name: 'Free' }, rank: 'free' };
+// The Account screen's routes (/api/me, /api/plans, unlinking a PC). /__plan?id=plus switches the account to Plus.
+const PLANS = [{ id: 'free', name: 'Free', priceInr: 0, purchasable: false, tagline: 'For everyone playing with friends' }, { id: 'supporter', name: 'Supporter', priceInr: 0, purchasable: false, tagline: 'For people who tipped: a custom address' }, { id: 'plus', name: 'Supporter+', priceInr: 99, purchasable: false, comingSoon: true, tagline: 'Payments paused during migration' }];
+let servers = [{ vpId: 'ffff000011112222', label: 'Laptop', createdAt: Date.now() - 9e9, lastSeenAt: Date.now() - 4 * 864e5 }];
+let thisDevice = null;
 const config = () => ({ graceUntil: null, serverNow: Date.now(), inviteUrl: 'https://discord.gg/JAUfmey2fP' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -47,6 +51,25 @@ http.createServer((req, res) => {
     if (u.pathname === '/api/app/config') return send(res, 200, config());
     if (u.pathname === '/api/app/status') return authed ? send(res, 200, { member, reason: member ? null : 'not_in_server', discordName: 'E2E Player', ...standing, ...config() }) : send(res, 401, { error: 'Sign in again.' });
     if (u.pathname === '/api/app/signout') return send(res, 200, { ok: true });
+    if (u.pathname === '/api/app/device') {
+      if (!authed) return send(res, 401, { error: 'Sign in again.' });
+      const token = JSON.parse(body || '{}').deviceToken || '';
+      const id = crypto.createHash('sha256').update(token).digest('hex');
+      thisDevice = id.slice(0, 12);
+      if (!servers.some((s) => s.vpId === id)) servers.unshift({ vpId: id, label: '', createdAt: Date.now(), lastSeenAt: Date.now() });
+      return send(res, 200, { member, reason: member ? null : 'not_in_server', discordName: 'E2E Player', discordHandle: 'e2e_player', avatar: null, linked: true, ...standing, ...config() });
+    }
+    if (u.pathname === '/api/plans') return send(res, 200, { mode: 'paused', plans: PLANS });
+    if (u.pathname === '/api/me') {
+      if (!authed) return send(res, 200, { user: null });
+      return send(res, 200, { user: { displayName: 'E2E Player' }, plan: { id: standing.plan.id, rank: standing.rank, entitlements: { extraAddresses: standing.plan.id === 'free' ? 0 : 1 } }, subscription: null, servers, addresses: [], payments: [], discord: { id: '1', handle: 'e2e_player', avatar: null }, thisDevice, upi: { id: '', name: '' } });
+    }
+    if (req.method === 'DELETE' && u.pathname.startsWith('/api/servers/')) {
+      if (!authed) return send(res, 401, { error: 'Sign in first.' });
+      servers = servers.filter((s) => s.vpId !== decodeURIComponent(u.pathname.slice(13)));
+      return send(res, 200, { ok: true });
+    }
+    if (u.pathname === '/__plan') { const id = u.searchParams.get('id') === 'plus' ? 'plus' : 'free'; standing = id === 'plus' ? { plan: { id: 'plus', name: 'Plus' }, rank: 'supporter_plus' } : { plan: { id: 'free', name: 'Free' }, rank: 'free' }; return send(res, 200, standing); }
     if (u.pathname === '/api/app/identity') {
       if (!authed) return send(res, 401, { error: 'Sign in again.' });
       if (req.method === 'PUT') { const b = JSON.parse(body); backup = { vpId: b.vpId, blob: b.blob, updatedAt: Date.now() }; return send(res, 200, { ok: true, updatedAt: backup.updatedAt }); }

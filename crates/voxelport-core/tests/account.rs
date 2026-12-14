@@ -31,6 +31,7 @@ struct Call {
     method: String,
     path: String,
     auth: Option<String>,
+    user_agent: Option<String>,
     body: Value,
 }
 type Handler = Box<dyn Fn(&Call) -> (u16, Value) + Send + Sync>;
@@ -83,8 +84,9 @@ impl Server {
                 let mut first = head.lines().next().unwrap_or("").split(' ');
                 let (method, path) = (first.next().unwrap_or("").to_string(), first.next().unwrap_or("").to_string());
                 let auth = head.lines().find_map(|l| l.to_lowercase().starts_with("authorization:").then(|| l[14..].trim().to_string()));
+                let user_agent = head.lines().find_map(|l| l.to_lowercase().starts_with("user-agent:").then(|| l[11..].trim().to_string()));
                 let body = serde_json::from_slice(&data[head_end..]).unwrap_or(Value::Null);
-                let call = Call { method, path, auth, body };
+                let call = Call { method, path, auth, user_agent, body };
                 c2.lock().unwrap().push(call.clone());
                 let (status, json) = handler(&call);
                 let text = json.to_string();
@@ -360,6 +362,49 @@ async fn plan_and_rank_are_kept_refreshed_and_remembered_across_runs() {
     assert_eq!(again.snapshot().standing.unwrap().rank, "supporter_plus");
     again.sign_out().await;
     assert!(again.snapshot().standing.is_none());
+    svc.close();
+}
+
+#[tokio::test]
+async fn a_refresh_reports_the_device_the_app_runs_as_now_and_why_it_is_not_linked() {
+    // A service that knows /api/app/device: the token there is the app's current one, not the one it signed in with.
+    let svc = Server::start(Box::new(|c| match c.path.as_str() {
+        "/api/app/exchange" => (200, member_reply()),
+        "/api/app/device" if c.body["deviceToken"] == "vp_swapped_device_token_1234" => (200, json!({ "member": true, "reason": null, "discordName": "Player", "plan": { "id": "plus", "name": "Plus" }, "rank": "free", "linked": false, "linkError": "You can link up to 10 servers.", "graceUntil": null, "serverNow": 9000 })),
+        "/api/app/device" => (200, json!({ "member": true, "reason": null, "discordName": "Player", "plan": { "id": "plus", "name": "Plus" }, "rank": "supporter_plus", "linked": true, "graceUntil": null, "serverNow": 9000 })),
+        "/api/app/status" => (500, json!({})),
+        _ => (404, json!({})),
+    }));
+    let rig = make(&svc.url(), vec![code('c')], LONG);
+    rig.account.sign_in().await;
+    rig.account.refresh_status().await;
+    let s = rig.account.snapshot();
+    assert_eq!((s.standing.unwrap().rank.as_str(), s.link_error), ("supporter_plus", None));
+    assert_eq!(svc.calls("/api/app/device")[0].body["deviceToken"], DEVICE);
+    // The service tells this app from the old Electron one by name.
+    let ua = format!("VoxelPort-Desktop/{}", env!("CARGO_PKG_VERSION"));
+    assert!(svc.calls("/api/app/device").iter().chain(svc.calls("/api/app/exchange").iter()).all(|c| c.user_agent.as_deref() == Some(ua.as_str())));
+
+    rig.account.set_device_token("vp_swapped_device_token_1234"); // an imported or restored VoxelPort ID
+    rig.account.refresh_status().await;
+    let s = rig.account.snapshot();
+    assert_eq!(s.standing.unwrap().rank, "free", "the relay's rank for this device, not the plan's");
+    assert_eq!(s.link_error.as_deref(), Some("You can link up to 10 servers."));
+    assert!(s.status_error.is_none());
+    assert!(svc.calls("/api/app/status").is_empty(), "the plain status is only for a service without /api/app/device");
+    svc.close();
+}
+
+#[tokio::test]
+async fn an_older_service_without_the_device_route_is_asked_for_the_plain_status() {
+    let svc = accounts(200, member_reply(), false); // answers 404 for /api/app/device
+    let rig = make(&svc.url(), vec![code('c')], LONG);
+    rig.account.sign_in().await;
+    rig.account.refresh_status().await;
+    assert_eq!(svc.calls("/api/app/device").len(), 1);
+    assert_eq!(svc.calls("/api/app/status").len(), 1);
+    let s = rig.account.snapshot();
+    assert_eq!((s.standing.unwrap().rank.as_str(), s.link_error, s.status_error), ("supporter_plus", None, None));
     svc.close();
 }
 

@@ -63,7 +63,7 @@ fn rules() -> &'static [Rule] {
             Rule { id: ID_OOM, test: rx(r"java\.lang\.OutOfMemoryError"), title: "The server ran out of memory", fix: Some(("settings", "Give it more RAM")) },
             Rule { id: ID_EULA, test: rx(r"(?i)You need to agree to the EULA"), title: "The Minecraft EULA hasn't been accepted", fix: Some(("eula", "I agree to the EULA")) },
             Rule { id: ID_WRONG_MC, test: rx(r"(?i)(?:requires|depends on)[^\n]*\bminecraft\b[^\n]*(?:but only the wrong version is present|which is missing)|Incompatible mod set"), title: "A mod is made for a different Minecraft version", fix: folder },
-            Rule { id: ID_MISSING, test: rx(r"(?i)requires (?:any version|version [^\s]+|[^\s]+) of (?:mod )?'?[A-Za-z0-9_ .-]+'?.*which is missing|Mod resolution failed|Incompatible mods? found"), title: "A mod is missing something it needs", fix: folder },
+            Rule { id: ID_MISSING, test: rx(r"(?i)requires (?:any version|version [^\s]+|[^\s]+) of (?:mod )?'?[A-Za-z0-9_ .-]+'?.*which is missing|Missing or unsupported mandatory dependencies|Missing mandatory dependencies|is currently not installed|Mod resolution failed|Incompatible mods? found"), title: "A mod is missing something it needs", fix: folder },
             Rule { id: ID_MIXIN, test: rx(r"(?i)Mixin apply(?: for mod ([A-Za-z0-9_-]+))? failed|MixinApplyError|InvalidMixinException|MixinTransformerError"), title: "A mod isn't compatible", fix: folder },
             Rule { id: ID_JAR, test: rx(r"(?i)Invalid or corrupt jarfile|Unable to access jarfile|Error: Could not find or load main class"), title: "server.jar is missing or broken", fix: folder },
             Rule { id: ID_LOCKED, test: rx(r"(?i)session\.lock|is already locked|LevelStorageException|The directory .* is locked"), title: "The world is open somewhere else", fix: None },
@@ -112,7 +112,7 @@ fn detail_en(id: &str, ctx: &Context) -> String {
         ID_EULA => "Every Minecraft server must agree to Mojang's EULA (minecraft.net/eula) before it can start.".into(),
         ID_WRONG_MC => format!("{} doesn't support this Minecraft version. Download the version of that mod made for this server's version, or remove it from the mods folder.", or(&mod_list(ctx, false), "One of the mods")),
         ID_MISSING => format!(
-            "{} needs another mod that isn't installed{}. Add the missing mod to the mods folder — most Fabric mods need Fabric API.",
+            "{} needs another mod that isn't installed{}. Add the missing mod to the mods folder.",
             or(&mod_list(ctx, false), "A mod"),
             if ctx.missing.is_empty() { String::new() } else { format!(" ({})", ctx.missing.join(", ")) }
         ),
@@ -143,7 +143,7 @@ fn hinglish(id: &str, ctx: &Context) -> Option<(&'static str, String, &'static s
         ID_OOM => ("Server ki memory khatam ho gayi", "World, players ya mods ko server ki RAM se zyada memory chahiye thi. Settings mein RAM badhao, view distance kam karo, ya bhaari mods hatao.".into(), "Zyada RAM do"),
         ID_EULA => ("Minecraft EULA manzoor nahi kiya gaya", "Har Minecraft server ko start hone se pehle Mojang ka EULA (minecraft.net/eula) manzoor karna padta hai.".into(), "Main EULA se sehmat hoon"),
         ID_WRONG_MC => ("Ek mod doosre Minecraft version ke liye bana hai", format!("{} is Minecraft version ko support nahi karta. Us mod ka is server ke version wala version download karo, ya use mods folder se hata do.", or(&mod_list(ctx, true), "Ek mod")), FOLDER),
-        ID_MISSING => ("Ek mod ko kuch chahiye jo maujood nahi hai", format!("{} ko ek aur mod chahiye jo install nahi hai{}. Missing mod ko mods folder mein daalo — zyada tar Fabric mods ko Fabric API chahiye.", or(&mod_list(ctx, true), "Ek mod"), if ctx.missing.is_empty() { String::new() } else { format!(" ({})", ctx.missing.join(", ")) }), FOLDER),
+        ID_MISSING => ("Ek mod ko kuch chahiye jo maujood nahi hai", format!("{} ko ek aur mod chahiye jo install nahi hai{}. Missing mod ko mods folder mein daalo.", or(&mod_list(ctx, true), "Ek mod"), if ctx.missing.is_empty() { String::new() } else { format!(" ({})", ctx.missing.join(", ")) }), FOLDER),
         ID_MIXIN => ("Ek mod compatible nahi hai", format!("{} is Minecraft version mein load nahi ho paya. Use update karo, ya mods folder se hata do.", ctx.mixin_mod.as_ref().map_or("Ek mod".to_string(), |m| format!("Mod \"{m}\""))), FOLDER),
         ID_JAR => ("server.jar missing ya kharab hai", "Server file khul nahi payi. Agar tumne server.jar hataya ya badla hai, to chalne wali file wapas rakho — ya server ko dobara jodo taaki nayi copy download ho.".into(), FOLDER),
         ID_LOCKED => ("World kahin aur khuli hui hai", "Koi aur Minecraft server ya program is world folder ko use kar raha hai. Use band karo (Task Manager mein java.exe dekho) aur dobara start karo.".into(), ""),
