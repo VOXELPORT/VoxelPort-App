@@ -295,6 +295,41 @@ updateInstallBtn.addEventListener('click', async () => {
   if (res && res.cancelled) return; // user declined the restart-now confirmation
 });
 
+// ─── What's new banner ───────────────────────────────────────────────
+// One short message from voxelport.in/news.json (read by the app, never by the page). Dismissing remembers the message; news about
+// a version you already have is not shown.
+const newsBanner = $('newsBanner');
+const newsText = $('newsText');
+const newsLink = $('newsLink');
+const NEWS_SEEN_KEY = 'vp.news.dismissed';
+let newsShown = null;
+function versionParts(v) { return String(v || '').replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0); }
+function versionNewer(a, b) { // is version a newer than b
+  const x = versionParts(a); const y = versionParts(b);
+  for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
+  return false;
+}
+async function loadNews() {
+  try {
+    const [res, info] = await Promise.all([window.vp.news.get(), window.vp.info()]);
+    if (!res || !res.ok || !Array.isArray(res.items)) return;
+    let seen = null;
+    try { seen = localStorage.getItem(NEWS_SEEN_KEY); } catch { /* storage unavailable */ }
+    const item = res.items.find((i) => i.id !== seen && (!/^v\d/.test(i.id) || versionNewer(i.id, info && info.version)));
+    if (!item) { newsBanner.classList.add('hidden'); newsShown = null; return; }
+    newsShown = item;
+    newsText.textContent = item.body ? `${item.title}: ${item.body}` : item.title;
+    if (item.url) { newsLink.href = item.url; newsLink.classList.remove('hidden'); } else newsLink.classList.add('hidden');
+    newsBanner.classList.remove('hidden');
+  } catch { /* offline or blocked: no banner */ }
+}
+$('newsCloseBtn').addEventListener('click', () => {
+  if (newsShown) { try { localStorage.setItem(NEWS_SEEN_KEY, newsShown.id); } catch { /* ignore */ } }
+  newsBanner.classList.add('hidden');
+});
+setTimeout(loadNews, 5000);
+setInterval(loadNews, 6 * 60 * 60 * 1000);
+
 // ─── Relay region (shared by the manual and server screens) ─────────────
 // One app-wide choice: Auto (fastest relay) or a specific region. It can't
 // change while a tunnel is public — the port belongs to the relay. With only

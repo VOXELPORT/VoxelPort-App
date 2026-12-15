@@ -43,6 +43,7 @@
     "name:claim",
     "name:get",
     "name:release",
+    "news:get",
     "presence:get",
     "presence:set",
     "region:get",

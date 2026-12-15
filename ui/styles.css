@@ -311,6 +311,8 @@ button:focus-visible, input[type="checkbox"]:focus-visible, summary:focus-visibl
   transform: rotate(-.5deg);
 }
 .update-banner.hidden { display: none; }
+.news-banner { flex-wrap: wrap; }
+.news-banner .news-actions { display: inline-flex; gap: 12px; align-items: center; margin-left: auto; }
 
 /* ─── Scrollbars ───────────────────────────────────────────────────────── */
 ::-webkit-scrollbar { width: 12px; height: 12px; }

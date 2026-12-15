@@ -161,6 +161,11 @@ async fn dispatch(state: &AppState, channel: &str, args: Value) -> Result<Value,
         "server:changeVersion" => Ok(serversetup::change_version(state, &args).await),
 
         // Plugins and mods, modpacks, Bedrock players, and what is really installed.
+        "news:get" => Ok(match tokio::task::spawn_blocking(voxelport_core::news::fetch).await {
+            Ok(Ok(items)) => json!({"ok":true,"items":items}),
+            Ok(Err(e)) => json!({"ok":false,"error":e}),
+            Err(e) => json!({"ok":false,"error":e.to_string()}),
+        }),
         "addons:checkUpdates" => Ok(addonsetup::check_updates(state, &args).await),
         "addons:update" => Ok(addonsetup::update(state, &args).await),
         "players:list" | "players:kick" | "players:ban" | "players:unban" | "players:op" | "players:deop" => {

@@ -207,6 +207,10 @@
     set: (preference) => call('region:set', { preference }),
   },
 
+  news: {
+    get: () => call('news:get'),
+  },
+
   update: {
     state: () => call('update:state'),
     check: () => call('update:check'),

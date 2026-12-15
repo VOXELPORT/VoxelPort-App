@@ -210,6 +210,7 @@
   '⚠ The server fell behind {n} times. Lower the view distance or give it more RAM in Settings.': '⚠ Server {n} baar pichhad gaya. Settings mein view distance kam karo ya zyada RAM do.',
   'Why it stopped': 'Yeh kyun ruka',
   'Dismiss': 'Hatao',
+  'Read more': 'Aur padho',
   'Accepted — press Start': 'Manzoor — ab Start dabao',
   'Could not update eula.txt': 'eula.txt update nahi ho paya',
   'Server process exited (code {code}).': 'Server process band ho gaya (code {code}).',

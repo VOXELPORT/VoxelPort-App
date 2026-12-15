@@ -22,6 +22,7 @@ pub mod log_buffer;
 pub mod mc_versions;
 pub mod modpack;
 pub mod net;
+pub mod news;
 pub mod notice;
 pub mod perf;
 pub mod presence;
