@@ -43,7 +43,7 @@ The core is free. Supporter plans add extras such as custom addresses and voice 
 | macOS 11+ (Apple silicon and Intel) | [VoxelPort-macOS.dmg](https://github.com/VOXELPORT/VoxelPort-App/releases/latest/download/VoxelPort-macOS.dmg) |
 | Linux | the [terminal app](https://github.com/VOXELPORT/Voxelport-cli) |
 
-The apps are not code-signed yet. On Windows click **More info › Run anyway**; on a Mac, the first launch needs **Open Anyway** in System Settings › Privacy & Security ([details](docs/MACOS.md)). The Mac build can trail the Windows one by a release; see the [releases](https://github.com/VOXELPORT/VoxelPort-App/releases).
+The apps are not code-signed yet. On Windows click **More info › Run anyway**; on a Mac, the first launch needs **Open Anyway** in System Settings › Privacy & Security ([details](docs/MACOS.md)). The Mac build is behind the Windows one right now: the newest Mac build will follow after 20 December 2026. See the [releases](https://github.com/VOXELPORT/VoxelPort-App/releases).
 
 ## For developers
 
