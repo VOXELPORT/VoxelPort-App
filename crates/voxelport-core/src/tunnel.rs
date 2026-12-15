@@ -390,7 +390,7 @@ impl Tunnel {
             let mut opened = false;
             if let Ok(Ok((ws, _))) = connected {
                 opened = true;
-                if self.session(ws, &p, &mut cmd_rx, &mut reconnect_delay).await == SessionEnd::Stopped {
+                if matches!(self.session(ws, &p, &mut cmd_rx, &mut reconnect_delay).await, SessionEnd::Stopped | SessionEnd::Rejected) {
                     self.finish();
                     return;
                 }
@@ -430,6 +430,15 @@ impl Tunnel {
 enum SessionEnd {
     Stopped,
     Dropped,
+    /// The relay refused this token or app while registering. Reconnecting with the same token can only be refused again.
+    Rejected,
+}
+
+/// True for the relay's register-time refusals that no retry can fix (a bad or unauthorised token, a blocked app). Rate limits, port
+/// reservation failures and the like are not here: they can pass, so the tunnel keeps reconnecting for them.
+fn is_fatal_rejection(message: &str) -> bool {
+    let m = message.to_ascii_lowercase();
+    ["invalid or missing token", "unauthorized token", "blocked from the voxelport relay"].iter().any(|p| m.contains(p))
 }
 
 // Messages from the per-player and per-session tasks to the actor.
@@ -477,6 +486,7 @@ struct Session<'a> {
     bad_frame_logged: Option<Instant>,
     last_ping: Option<Instant>,
     pinging: bool,
+    rejected: bool,
 }
 
 impl Tunnel {
@@ -486,7 +496,7 @@ impl Tunnel {
         let (int_tx, mut int_rx) = unbounded_channel::<Internal>();
         let outbound = Arc::new(AtomicUsize::new(0));
         let writer = tokio::spawn(writer_task(sink, out_rx, outbound.clone(), int_tx.clone()));
-        let mut s = Session { t: self, p, out: out_tx, internal: int_tx, outbound, players: HashMap::new(), udp: HashMap::new(), voice: HashMap::new(), gen: 0, bad_frame_logged: None, last_ping: None, pinging: false };
+        let mut s = Session { t: self, p, out: out_tx, internal: int_tx, outbound, players: HashMap::new(), udp: HashMap::new(), voice: HashMap::new(), gen: 0, bad_frame_logged: None, last_ping: None, pinging: false, rejected: false };
 
         self.emit(TunnelEvent::Log("Connected. Registering…".into()));
         self.0.bin.store(false, Ordering::SeqCst); // decided again by every port frame
@@ -509,7 +519,7 @@ impl Tunnel {
         let end = loop {
             tokio::select! {
                 msg = stream.next() => match msg {
-                    Some(Ok(Message::Text(t))) => { if s.on_message(t.as_str(), reconnect_delay) { break SessionEnd::Dropped; } }
+                    Some(Ok(Message::Text(t))) => { if s.on_message(t.as_str(), reconnect_delay) { break if s.rejected { SessionEnd::Rejected } else { SessionEnd::Dropped }; } }
                     Some(Ok(Message::Binary(b))) => s.on_binary(&b),
                     Some(Ok(Message::Ping(d))) => { let _ = s.out.send(Out::Msg(Message::Pong(d), 0)); }
                     Some(Ok(Message::Close(_))) | None => break SessionEnd::Dropped,
@@ -677,8 +687,15 @@ impl Session<'_> {
             "voice_udp_close" => self.close_udp(msg["conn"].as_str().unwrap_or(""), false, true),
             "error" => {
                 let m = str_of("message").unwrap_or_else(|| "relay rejected the connection".into());
-                self.emit(TunnelEvent::Error(m));
+                // Before `port` the error answers the register frame; a refused token is final, so stop instead of retrying forever.
+                let fatal = !self.t.0.running.load(Ordering::SeqCst) && is_fatal_rejection(&m);
                 self.log(format!("Relay error: {}", str_of("message").unwrap_or_else(|| "unknown".into())));
+                self.emit(TunnelEvent::Error(m));
+                if fatal {
+                    self.log("The relay refused this device; not reconnecting. Sign in again or update the app.");
+                    self.rejected = true;
+                    return true;
+                }
             }
             "connect" => {
                 let conn = msg["conn"].as_str().unwrap_or("").to_string();
@@ -1009,6 +1026,16 @@ static _SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_final_register_refusals_stop_the_reconnect_loop() {
+        for m in ["invalid or missing token", "unauthorized token", "This app has been blocked from the VoxelPort relay."] {
+            assert!(super::is_fatal_rejection(m), "{m}");
+        }
+        for m in ["Too many connection attempts from your network in the last minute", "Too many VoxelPort servers are online from your network right now (limit 3).", "expected register frame", "relay rejected the connection"] {
+            assert!(!super::is_fatal_rejection(m), "{m}");
+        }
+    }
+
     use super::*;
 
     #[test]
