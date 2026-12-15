@@ -30,9 +30,10 @@
   $('sideMe').addEventListener('click', () => go.account());
 
   // ─── Server tabs ──────────────────────────────────────────────────────────────────────────────────
-  const SERVER_SCREENS = ['screen-console', 'screen-settings', 'screen-backups', 'screen-friends', 'screen-addons', 'screen-files'];
+  const SERVER_SCREENS = ['screen-console', 'screen-players', 'screen-settings', 'screen-backups', 'screen-friends', 'screen-addons', 'screen-files'];
   const TABS = [
     { screen: 'screen-console', label: 'Console', open: () => window.showScreen('screen-console') },
+    { screen: 'screen-players', label: 'Players', button: 'srvPlayersBtn' },
     { screen: 'screen-settings', label: 'Settings', button: 'srvSettingsBtn' },
     { screen: 'screen-backups', label: 'Backups', button: 'srvBackupsBtn' },
     { screen: 'screen-friends', label: 'Friends', button: 'srvFriendsBtn' },
@@ -91,6 +92,7 @@
   const watch = new MutationObserver(redraw);
   if ($('mgName')) watch.observe($('mgName'), { childList: true, characterData: true, subtree: true });
   if ($('srvAddonsBtn')) watch.observe($('srvAddonsBtn'), { attributes: true, attributeFilter: ['class'], childList: true, characterData: true, subtree: true });
+  if ($('srvPlayersBtn')) watch.observe($('srvPlayersBtn'), { attributes: true, attributeFilter: ['class'] });
 
   // ─── Who is signed in ─────────────────────────────────────────────────────────────────────────────
   const RANKS = { free: 'Free', supporter: '★ Supporter', supporter_plus: '★ Supporter+' };

@@ -107,7 +107,9 @@
         <div class="invite-row">
           <button id="inviteBtn" class="ghost small" type="button">Copy invite message</button>
           <button id="inviteAltBtn" class="link-btn" type="button"></button>
+          <button id="manualQrToggleBtn" class="ghost small" type="button" aria-expanded="false" aria-controls="manualQrPanel">Show QR code</button>
         </div>
+        <div class="qr-panel hidden" id="manualQrPanel" aria-label="Invite QR codes"></div>
         <div class="stats">
           <div><strong id="players">0</strong><span>players</span></div>
           <div><strong id="ping">—</strong><span>relay ping</span></div>
@@ -351,6 +353,7 @@
         <button id="srvRestartBtn" class="ghost hidden">Restart</button>
         <button id="srvSettingsBtn" class="ghost">Settings</button>
         <button id="srvBackupsBtn" class="ghost">Backups</button>
+        <button id="srvPlayersBtn" class="ghost">Players</button>
         <button id="srvFriendsBtn" class="ghost">Friends only</button>
         <button id="srvAddonsBtn" class="ghost hidden">Plugins</button>
         <button id="srvFilesBtn" class="ghost">Files</button>
@@ -373,7 +376,9 @@
         <div class="invite-row">
           <button id="srvInviteBtn" class="ghost small" type="button">Copy invite message</button>
           <button id="srvInviteAltBtn" class="link-btn" type="button"></button>
+          <button id="srvQrToggleBtn" class="ghost small" type="button" aria-expanded="false" aria-controls="srvQrPanel">Show QR code</button>
         </div>
+        <div class="qr-panel hidden" id="srvQrPanel" aria-label="Invite QR codes"></div>
         <div class="stats">
           <div><strong id="srvTunnelPlayers">0</strong><span>players</span></div>
           <div><strong id="srvPing">—</strong><span>relay ping</span></div>
@@ -588,7 +593,54 @@
       <div class="hint" id="flStatus" aria-live="polite"></div>
     </section>
 
-    <!-- PLUGINS & MODS: search Modrinth, install, remove -->
+    <!-- PLAYERS (Java servers: online list, kick, ban, unban, op, deop) -->
+    <section class="screen panel" id="screen-players">
+      <button class="back-link" id="playersBackBtn" type="button">‹ Back to server</button>
+      <div class="screen-title"><div><div class="label" id="plSubtitle">Players</div><h1>PLAYERS</h1></div></div>
+
+      <div class="pl-confirm hidden" id="plConfirmBox" role="alertdialog" aria-live="assertive">
+        <div class="pl-confirm-text" id="plConfirmText"></div>
+        <div class="bk-item-actions">
+          <button class="primary small" id="plConfirmOk" type="button">Confirm</button>
+          <button class="ghost small" id="plConfirmCancel" type="button">Cancel</button>
+        </div>
+      </div>
+
+      <div class="hint" id="plStatus" role="status" aria-live="polite"></div>
+
+      <div class="set-group">
+        <div class="pl-head">
+          <div class="set-group-title">Online players <span class="pill" id="plOnlineCount">Stopped</span></div>
+          <button class="ghost small" id="plRefreshBtn" type="button">Refresh</button>
+        </div>
+        <div class="hint hidden" id="plStoppedNote">Server is stopped. Kick, ban and op require the server to be running; you can still unban players or remove admins below.</div>
+        <div class="hint hidden" id="plPartialNote">Player list may be incomplete or slightly behind while the server updates.</div>
+        <div class="bk-list" id="plOnlineList"></div>
+        <p class="hint hidden" id="plOnlineEmpty">No players online right now.</p>
+      </div>
+
+      <div class="set-group">
+        <div class="set-group-title">Admins (ops)</div>
+        <div class="pl-form">
+          <input id="plOpInput" type="text" maxlength="16" placeholder="Username to make admin" autocomplete="off" spellcheck="false" />
+          <button class="ghost small" id="plOpBtn" type="button">Make admin</button>
+        </div>
+        <div class="bk-list" id="plOpsList"></div>
+        <p class="hint hidden" id="plOpsEmpty">No admins yet.</p>
+      </div>
+
+      <div class="set-group">
+        <div class="set-group-title">Banned players</div>
+        <div class="pl-form">
+          <input id="plBanInput" type="text" maxlength="16" placeholder="Username to ban" autocomplete="off" spellcheck="false" />
+          <button class="ghost small danger" id="plBanBtn" type="button">Ban</button>
+        </div>
+        <div class="bk-list" id="plBannedList"></div>
+        <p class="hint hidden" id="plBannedEmpty">No banned players.</p>
+      </div>
+    </section>
+
+    <!-- PLUGINS & MODS: search Modrinth, install, update, remove -->
     <section class="screen panel" id="screen-addons">
       <button class="back-link" id="addonsBackBtn" type="button">‹ Back to server</button>
       <div class="screen-title"><div><div class="label" id="adSubtitle"></div><h1 id="adTitle">PLUGINS</h1></div></div>
@@ -596,9 +648,18 @@
       <p class="hint" id="adIntro"></p>
 
       <div class="set-group">
-        <div class="set-group-title">Installed</div>
+        <div class="ad-installed-head">
+          <div class="set-group-title">Installed <span class="pill ad-update-badge hidden" id="adUpdateBadge"></span></div>
+          <div class="ad-update-actions">
+            <button class="ghost small hidden" id="adCheckUpdatesBtn" type="button">Check for updates</button>
+            <button class="primary small hidden" id="adUpdateAllBtn" type="button">Update all</button>
+          </div>
+        </div>
         <div class="hint">Every plugin in the server folder is listed. You can remove only the ones installed from here; files you added yourself are never touched.</div>
         <div class="hint hidden" id="adRunningNote">The server is running. You can add new ones now, but stop it to remove or update one.</div>
+        <div class="hint hidden" id="adUpdateRunningNote">Stop the server to install updates. A manual backup is created before each update.</div>
+        <div class="hint hidden" id="adUpdateProgress" aria-live="polite"></div>
+        <div class="hint" id="adUpdateStatus" role="status" aria-live="polite"></div>
         <div class="bk-list" id="adInstalled"></div>
       </div>
 
@@ -830,6 +891,7 @@
   <script src="import.js"></script>
   <script src="modpack-ui.js"></script>
   <script src="console.js"></script>
+  <script src="players-ui.js"></script>
   <script src="friends-ui.js"></script>
   <script src="settings.js"></script>
   <script src="backups-ui.js"></script>

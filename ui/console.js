@@ -45,6 +45,9 @@ const perfPanel = $('perfPanel');
 const perfWarn = $('perfWarn');
 const diagnosisBox = $('diagnosis');
 const srvRegionRow = $('srvRegionRow');
+const srvQrToggleBtn = $('srvQrToggleBtn');
+const srvQrPanel = $('srvQrPanel');
+let srvQrOpen = false;
 
 let managingProfileId = null;
 let managingProfile = null;
@@ -87,6 +90,10 @@ function renderManagementScreen() {
   const addonsKind = managingProfile ? window.VPAddons.kind(managingProfile.type) : '';
   $('srvAddonsBtn').classList.toggle('hidden', !addonsKind);
   if (addonsKind) $('srvAddonsBtn').textContent = window.VPAddons.words(managingProfile.type, t).button;
+
+  // Players screen is Java-only (Bedrock Dedicated Server does not support it).
+  const srvPlayersBtn = $('srvPlayersBtn');
+  if (srvPlayersBtn) srvPlayersBtn.classList.toggle('hidden', !managingProfile || window.VPBedrockServer.isProfile(managingProfile));
 
   srvStartBtn.classList.toggle('hidden', running);
   srvStopBtn.classList.toggle('hidden', !running || !active);
@@ -145,6 +152,7 @@ function renderAddress() {
   if (!editingName && customAddress.elsewhere) {
     setNameMsg(t('Your address {address} is on the {region} relay. Switch the region to use it.', { address: customAddress.elsewhere.address, region: customAddress.elsewhere.region }));
   }
+  renderConsoleQr();
 }
 
 function setNameMsg(text, isError) {
@@ -203,6 +211,33 @@ function currentInviteData() {
     bedrockOnly: bedrockServer,
   };
 }
+function renderConsoleQr() {
+  if (!srvQrToggleBtn || !srvQrPanel) return;
+  const data = isThisProfilePublic() ? currentInviteData() : null;
+  const hasAny = Boolean(data && VPInvite.buildQrEntries(data).length);
+  srvQrToggleBtn.classList.toggle('hidden', !hasAny);
+  if (!hasAny) {
+    srvQrOpen = false;
+    srvQrPanel.classList.add('hidden');
+    srvQrPanel.replaceChildren();
+    srvQrToggleBtn.setAttribute('aria-expanded', 'false');
+    srvQrToggleBtn.textContent = t('Show QR code');
+    return;
+  }
+  srvQrToggleBtn.setAttribute('aria-expanded', String(srvQrOpen));
+  srvQrToggleBtn.textContent = srvQrOpen ? t('Hide QR code') : t('Show QR code');
+  srvQrPanel.classList.toggle('hidden', !srvQrOpen);
+  if (srvQrOpen) VPInvite.renderQrPanel(srvQrPanel, data, t);
+  else srvQrPanel.replaceChildren();
+}
+
+if (srvQrToggleBtn) {
+  srvQrToggleBtn.addEventListener('click', () => {
+    srvQrOpen = !srvQrOpen;
+    renderConsoleQr();
+  });
+}
+
 window.currentInviteData = currentInviteData;
 wireInviteButtons($('srvInviteBtn'), $('srvInviteAltBtn'), currentInviteData);
 
@@ -320,7 +355,7 @@ $('srvAddonsBtn').addEventListener('click', () => { if (managingProfileId) windo
 window.onAppState.push(() => { if ($('screen-console').classList.contains('active')) renderManagementScreen(); });
 
 window.openManagementScreen = async function openManagementScreen(id) {
-  if (managingProfileId !== id) { clearDiagnosis(); resetPerf(); }
+  if (managingProfileId !== id) { clearDiagnosis(); resetPerf(); srvQrOpen = false; }
   managingProfileId = id;
   window.managingProfileId = id; // other screens (Friends only) read the server being managed
   srvLog.innerHTML = '';
@@ -443,7 +478,7 @@ cmdCopyBtn.addEventListener('click', async () => {
 // Who is online, with buttons that send the matching command. Names come from the server's log, so they are only ever
 // put in the page as text.
 const PLAYER_BUTTONS = [
-  { action: 'kick', label: () => t('Kick') },
+  { action: 'kick', label: () => t('Kick'), confirm: (name) => t('Kick {name}? They will be disconnected from the server.', { name }) },
   { action: 'op', label: () => t('Make admin'), confirm: (name) => t('Make {name} an admin? Admins can run every command, including stopping the server.', { name }) },
   { action: 'ban', label: () => t('Ban'), confirm: (name) => t('Ban {name}? They will not be able to join again until you unban them.', { name }) },
 ];

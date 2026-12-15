@@ -423,3 +423,57 @@ pub async fn runtime_info(state: &AppState, args: &Value) -> Value {
         "bedrockCompatible": compatible,
     })
 }
+
+pub async fn check_updates(state: &AppState, args: &Value) -> Value {
+    let Some(profile) = profile_of(state, args) else { return json!({"ok":false,"error":NOT_FOUND}) };
+    let mc = running_version(&profile).await;
+    let result = tokio::task::spawn_blocking(move || {
+        let (f, api) = modrinth();
+        addons::check_updates(&Modrinth { fetcher: &f, api: &api }, &dir_of(&profile), profile["type"].as_str().unwrap_or_default(), &mc)
+    }).await.map_err(blocking_failed).and_then(|r| r);
+    match result {
+        Ok(updates) => json!({"ok":true,"updates":updates}),
+        Err(e) => json!({"ok":false,"error":e}),
+    }
+}
+
+pub async fn update(state: &AppState, args: &Value) -> Value {
+    let Ok(gate) = crate::ipc::START_GATE.try_lock() else {
+        return json!({"ok":false,"error":"Wait for the server operation to finish."});
+    };
+    let Some(profile) = profile_of(state, args) else { return json!({"ok":false,"error":NOT_FOUND}) };
+    let id = profile["id"].as_str().unwrap_or_default();
+    let project = str_arg(args, "projectId").unwrap_or_default().to_string();
+    if is_running(state, id) {
+        return json!({"ok":false,"error":"Stop the server first to update an add-on."});
+    }
+    let dir = dir_of(&profile);
+    let ty = profile["type"].as_str().unwrap_or_default().to_string();
+    if !addons::supported(&ty) || !addon_registry::is_project_id(&project)
+        || !addon_registry::installed_addons(&dir).is_ok_and(|a| a.iter().any(|v| v["id"] == project)) {
+        return json!({"ok":false,"error":"No matching installed add-on."});
+    }
+    if state.addons_busy.swap(true, Ordering::SeqCst) {
+        return json!({"ok":false,"error":"Another add-on operation is in progress."});
+    }
+    struct Release<'a>(&'a std::sync::atomic::AtomicBool);
+    impl Drop for Release<'_> {
+        fn drop(&mut self) { self.0.store(false, Ordering::SeqCst); }
+    }
+    let _busy = Release(&state.addons_busy);
+    let backup = crate::backupservice::create(state, id, "manual").await;
+    if backup["ok"] != true {
+        return json!({"ok":false,"error":backup["error"]});
+    }
+    let mc = running_version(&profile).await;
+    let result = tokio::task::spawn_blocking(move || {
+        let _gate = gate;
+        let (f, api) = modrinth();
+        let req = addons::InstallRequest {server_dir:&dir, server_type:&ty, version:&mc, project_id:&project, title:"", icon:"", running:false};
+        addons::update(&Modrinth {fetcher:&f, api:&api}, &req)
+    }).await.map_err(blocking_failed).and_then(|r| r);
+    match result {
+        Ok(updated) => json!({"ok":true,"updated":updated,"backup":backup["backup"]["name"]}),
+        Err(e) => json!({"ok":false,"error":e}),
+    }
+}

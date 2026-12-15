@@ -64,7 +64,20 @@
     return '';
   }
 
-  const api = { compactCount, kind, words, hitMeta, installedLine, progressLine };
+  /** Badge text for available add-on updates. */
+  function updatesBadge(count, t) {
+    const n = Math.max(0, Math.floor(Number(count) || 0));
+    if (n === 0) return '';
+    return n === 1 ? t('1 update available') : t('{n} updates available', { n });
+  }
+
+  /** Version transition label for one update row. */
+  function updateVersionLabel(update, t) {
+    if (!update) return '';
+    return t('{installed} → {latest}', { installed: String(update.installed || '?'), latest: String(update.latest || '?') });
+  }
+
+  const api = { compactCount, kind, words, hitMeta, installedLine, progressLine, updatesBadge, updateVersionLabel };
   root.VPAddons = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

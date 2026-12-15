@@ -476,3 +476,59 @@ fn client_assets_and_bundled_yosbr_saves_do_not_consume_server_budget() {
     assert!(!d.path().join("config/yosbr").exists());
     assert!(d.path().join("config/openloader/options.json").is_file());
 }
+
+#[test]
+fn managed_update_checks_identity_compatibility_and_checksum_before_replacing() {
+    for mode in ["older","wrong-loader","wrong-project","bad-sha","same-name","new-name"] {
+        let addr = Arc::new(Mutex::new(0u16));
+        let cell = addr.clone();
+        let srv = Server::start(move |method, target, _| {
+            let port = *cell.lock().unwrap();
+            match (method,target.split('?').next().unwrap()) {
+                ("POST","/v2/version_files") => j(json!({(sha512(LIB_JAR)):{
+                    "project_id":MAIN_ID,"id":"oldver01","version_number":"1.9","date_published":"2025-02-01T00:00:00Z"
+                }})),
+                ("GET","/v2/project/AAAAAAAA/version") => j(json!([{
+                    "project_id":if mode=="wrong-project" {LIB_ID} else {MAIN_ID},
+                    "id":"newver02","version_number":"1.10","version_type":"release",
+                    "date_published":if mode=="older" {"2025-01-01T00:00:00Z"} else {"2025-03-01T00:00:00.123Z"},
+                    "loaders":[if mode=="wrong-loader" {"fabric"} else {"paper"}],"game_versions":["1.21.4"],
+                    "files":[{"filename":if mode=="same-name" {"old.jar"} else {"new.jar"},
+                    "url":format!("http://127.0.0.1:{port}/data/main.jar"),
+                    "hashes":{"sha512":if mode=="bad-sha" {"0".repeat(128)} else {sha512(MAIN_JAR)}}}]
+                }])),
+                ("GET","/data/main.jar") => (200,MAIN_JAR.to_vec()),
+                _ => (404,vec![]),
+            }
+        });
+        *addr.lock().unwrap() = srv.port;
+        let f=fetcher();
+        let m=Modrinth{fetcher:&f,api:&srv.api()};
+        let tmp=server_dir();
+        let dir=tmp.path();
+        let plugins=dir.join("plugins");
+        fs::create_dir(&plugins).unwrap();
+        fs::write(plugins.join("old.jar"),LIB_JAR).unwrap();
+        voxelport_core::addon_registry::register_addon(dir,MAIN_ID,"Main","old.jar","plugins","").unwrap();
+        assert!(addons::update(&m,&request(dir,"paper",true)).is_err());
+        let updates=addons::check_updates(&m,dir,"paper","1.21.4").unwrap();
+        if matches!(mode,"older"|"wrong-project"|"wrong-loader") {
+            assert!(updates.is_empty());
+            continue;
+        }
+        assert_eq!(updates[0]["installed"],"1.9");
+        assert_eq!(updates[0]["latest"],"1.10");
+        let result=addons::update(&m,&request(dir,"paper",false));
+        if mode=="bad-sha" {
+            assert!(result.is_err());
+            assert_eq!(fs::read(plugins.join("old.jar")).unwrap(),LIB_JAR);
+            assert_eq!(installed_addons(dir).unwrap()[0]["file"],"old.jar");
+        } else {
+            assert_eq!(result.unwrap(),updates[0]);
+            let name=if mode=="same-name" {"old.jar"} else {"new.jar"};
+            assert_eq!(installed_addons(dir).unwrap()[0]["file"],name);
+            assert_eq!(fs::read(plugins.join(name)).unwrap(),MAIN_JAR);
+        }
+        assert_eq!(names(&plugins).len(),1);
+    }
+}

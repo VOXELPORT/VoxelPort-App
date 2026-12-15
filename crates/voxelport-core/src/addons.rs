@@ -334,3 +334,130 @@ mod tests {
         }
     }
 }
+
+struct Update {
+    entry: Value,
+    summary: Value,
+    hash: String,
+    file: Value,
+}
+
+fn label(v: &Value) -> String {
+    v.as_str().unwrap_or_default().chars().filter(|c| !c.is_control() && !matches!(c, '<' | '>')).take(100).collect()
+}
+
+// Modrinth publishes UTC timestamps. Compare publication times, never version strings.
+fn published(v: &Value) -> Option<&str> {
+    let date = v["date_published"].as_str()?;
+    if !(date.ends_with('Z') || date.ends_with("+00:00")) { return None; }
+    date.get(..19).filter(|s| s.is_ascii() && s.as_bytes()[10] == b'T')
+}
+
+fn candidates(m: &Modrinth, dir: &Path, ty: &str, mc: &str, only: Option<&str>) -> Result<Vec<Update>, String> {
+    check_type(ty)?;
+    if !is_mc_version(mc) { return Err("Cannot determine the Minecraft version.".into()); }
+    let folder = folder_for(ty);
+    let root = dir.join(folder);
+    let mut local = Vec::new();
+    for entry in installed_addons(dir)? {
+        if entry["dir"] != folder || only.is_some_and(|id| entry["id"] != id) { continue; }
+        let path = root.join(entry["file"].as_str().unwrap());
+        if !fs::symlink_metadata(&root).is_ok_and(|v| v.is_dir()) || !fs::symlink_metadata(&path).is_ok_and(|v| v.is_file()) {
+            return Err("Cannot update a linked add-on or folder.".into());
+        }
+        local.push((entry, hash_file(&path).map_err(|e| e.to_string())?));
+    }
+    let mut out = Vec::new();
+    for batch in local.chunks(MAX_JARS_TO_IDENTIFY) {
+        let hashes: Vec<_> = batch.iter().map(|(_, h)| h).collect();
+        let known = m.fetcher.post_json(&format!("{}/version_files",m.api), &json!({"hashes":hashes,"algorithm":"sha512"}), MAX_JSON_BYTES)?;
+        if !known.is_object() { return Err("Invalid Modrinth response.".into()); }
+        for (entry, hash) in batch {
+            let id = entry["id"].as_str().unwrap();
+            let old = &known[hash.as_str()];
+            if old["project_id"] != id { continue; }
+            let Some(v) = best_version(m,id,ty,mc)? else {continue};
+            let (Some(before), Some(after)) = (published(old), published(&v)) else {continue};
+            if after <= before || v["project_id"] != id || v["id"] == old["id"]
+                || !v["game_versions"].as_array().is_some_and(|a| a.iter().any(|g| g == mc))
+                || !v["loaders"].as_array().is_some_and(|a| a.iter().any(|l| loaders_for(ty).iter().any(|t| l == *t))) { continue; }
+            let Some(files) = v["files"].as_array() else {continue};
+            let Some(file) = files.iter().find(|f| f["primary"] == true).or_else(|| files.first()) else {continue};
+            let sha = file["hashes"]["sha512"].as_str().unwrap_or_default();
+            if !is_safe_jar_name(file["filename"].as_str().unwrap_or_default()) || sha.len()!=128
+                || !sha.bytes().all(|c| c.is_ascii_hexdigit()) || sha.eq_ignore_ascii_case(hash) { continue; }
+            let mut summary = json!({"id":id,"name":label(&entry["title"]),"installed":label(&old["version_number"]),"latest":label(&v["version_number"])});
+            if let Some(vid) = v["id"].as_str().filter(|v| is_project_id(v)) {
+                let kind = if folder == "mods" {"mod"} else {"plugin"};
+                summary["changelog_url"] = json!(format!("https://modrinth.com/{kind}/{id}/version/{vid}"));
+            }
+            out.push(Update{entry:entry.clone(),summary,hash:hash.clone(),file:file.clone()});
+        }
+    }
+    Ok(out)
+}
+
+pub fn check_updates(m: &Modrinth, dir: &Path, ty: &str, mc: &str) -> Result<Vec<Value>, String> {
+    Ok(candidates(m,dir,ty,mc,None)?.into_iter().map(|u|u.summary).collect())
+}
+
+/// Called with the start gate held after a successful server backup.
+pub fn update(m: &Modrinth, req: &InstallRequest) -> Result<Value,String> {
+    if req.running { return Err("Stop the server first to update an add-on.".into()); }
+    check_project(req.project_id)?;
+    let dir = req.server_dir;
+    let u = candidates(m,dir,req.server_type,req.version,Some(req.project_id))?.pop().ok_or("No newer compatible version found.")?;
+    let folder = dir.join(folder_for(req.server_type));
+    let old = folder.join(u.entry["file"].as_str().unwrap());
+    let filename = u.file["filename"].as_str().unwrap();
+    let dest = folder.join(filename);
+    if dest != old && fs::symlink_metadata(&dest).is_ok() { return Err("The new file already exists.".into()); }
+    let stage = tempfile::tempdir_in(&folder).map_err(|e|e.to_string())?;
+    let new = stage.path().join("download");
+    let checksum = Checksum{algo:Algo::Sha512,expected:u.file["hashes"]["sha512"].as_str().unwrap().to_string()};
+    m.fetcher.download(u.file["url"].as_str().ok_or("Missing download URL.")?,&new,MAX_SERVER_JAR_BYTES,Some(&checksum),0,&|_,_|{})?;
+    let list = crate::addon_registry::replacement(dir,&u.entry,filename)?;
+    if hash_file(&old).map_err(|e|e.to_string())? != u.hash { return Err("The installed file changed during download.".into()); }
+    swap_jar(stage,&old,&dest,||save(dir,&list))?;
+    Ok(u.summary)
+}
+
+fn swap_jar(stage: tempfile::TempDir, old: &Path, dest: &Path, commit: impl FnOnce()->Result<(),String>) -> Result<(),String> {
+    let undo = stage.path().join("original");
+    fs::rename(old,&undo).map_err(|e|e.to_string())?;
+    let mut placed = false;
+    let result = (|| {
+        // Never clobber a jar added independently during the download.
+        fs::hard_link(stage.path().join("download"),dest).map_err(|e|e.to_string())?;
+        placed = true;
+        commit()
+    })();
+    if let Err(reason) = result {
+        let rollback = if placed { fs::remove_file(dest) } else { Ok(()) }
+            .and_then(|_| fs::rename(&undo,old));
+        if let Err(e) = rollback {
+            let recovery = stage.keep();
+            return Err(format!("{reason} Rollback failed ({e}). Original saved in {}",recovery.display()));
+        }
+        return Err(reason);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod update_tests {
+    use super::*;
+    #[test]
+    fn failed_registry_commit_restores_the_original() {
+        let dir=tempfile::tempdir().unwrap();
+        for name in ["old.jar","new.jar"] {
+            let stage=tempfile::tempdir_in(dir.path()).unwrap();
+            fs::write(stage.path().join("download"),b"new").unwrap();
+            let old=dir.path().join("old.jar");
+            fs::write(&old,b"old").unwrap();
+            assert!(swap_jar(stage,&old,&dir.path().join(name),|| Err("registry failed".into())).is_err());
+            assert_eq!(fs::read(&old).unwrap(),b"old");
+            assert!(!dir.path().join("new.jar").exists());
+        }
+    }
+}

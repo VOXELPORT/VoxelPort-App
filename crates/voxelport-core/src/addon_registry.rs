@@ -133,3 +133,24 @@ mod tests {
         assert!(installed_addons(d.path()).unwrap().is_empty());
     }
 }
+
+/// Preserve unrelated entries (including missing files) and refuse ambiguous ownership.
+pub(crate) fn replacement(dir: &Path, old: &Value, new_file: &str) -> Result<Vec<Value>, String> {
+    let bytes = fs::read(dir.join(REGISTRY)).map_err(|e| e.to_string())?;
+    let mut list: Vec<Value> = serde_json::from_slice(&bytes).map_err(|_| "Invalid add-on registry.")?;
+    let mut found = false;
+    for entry in &mut list {
+        if entry["id"] == old["id"] {
+            if found || entry["file"] != old["file"] || entry["dir"] != old["dir"] {
+                return Err("Add-on registry changed or contains duplicate projects.".into());
+            }
+            entry["file"] = json!(new_file);
+            found = true;
+        } else if entry["dir"] == old["dir"] && entry["file"].as_str().is_some_and(|n|
+            n.eq_ignore_ascii_case(new_file) || n.eq_ignore_ascii_case(old["file"].as_str().unwrap_or_default())) {
+            return Err("Another project owns this file.".into());
+        }
+    }
+    if !found { return Err("Add-on is no longer installed.".into()); }
+    Ok(list)
+}

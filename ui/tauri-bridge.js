@@ -155,6 +155,18 @@
     icon: (url) => call('addons:icon', { url }),
     remove: (id, projectId) => call('addons:remove', { id, projectId }),
     openFolder: (id) => call('addons:openFolder', { id }),
+    checkUpdates: (id) => call('addons:checkUpdates', { id }),
+    update: (id, projectId) => call('addons:update', { id, projectId }),
+  },
+
+  // Java server player management (online list, kick, ban, unban, op, deop).
+  players: {
+    list: (id) => call('players:list', { id }),
+    kick: (id, name) => call('players:kick', { id, name }),
+    ban: (id, name) => call('players:ban', { id, name }),
+    unban: (id, name) => call('players:unban', { id, name }),
+    op: (id, name) => call('players:op', { id, name }),
+    deop: (id, name) => call('players:deop', { id, name }),
   },
 
   // Import a Modrinth .mrpack and build a Fabric server from it.

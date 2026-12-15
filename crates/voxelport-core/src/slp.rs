@@ -48,7 +48,7 @@ fn varint_in(data: &[u8], at: &mut usize) -> Option<usize> {
     None
 }
 
-async fn ask(port: u16) -> Option<u64> {
+async fn ask(port: u16) -> Option<Value> {
     let mut s = TcpStream::connect(("127.0.0.1", port)).await.ok()?;
     // Handshake (protocol "unknown", next state 1 = status), then the empty status request.
     let host = b"127.0.0.1";
@@ -71,10 +71,14 @@ async fn ask(port: u16) -> Option<u64> {
     }
     let json_len = varint_in(&data, &mut at)?;
     let json: Value = serde_json::from_slice(data.get(at..at.checked_add(json_len)?)?).ok()?;
-    json["players"]["online"].as_u64()
+    json.get("players").cloned()
 }
 
 /// How many players the server on this PC's `port` says it has. None when it does not answer in time or sensibly.
 pub async fn players_online(port: u16, timeout: Duration) -> Option<u64> {
+    player_status(port, timeout).await?["online"].as_u64()
+}
+
+pub async fn player_status(port: u16, timeout: Duration) -> Option<Value> {
     tokio::time::timeout(timeout, ask(port)).await.ok().flatten()
 }

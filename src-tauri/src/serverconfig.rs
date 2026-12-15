@@ -303,3 +303,37 @@ pub async fn restart(state: &AppState) -> Result<Value, String> {
     }
     crate::ipc::start_profile(state, &id, false).await
 }
+
+pub async fn players_call(state: &AppState, args: &Value, action: &str) -> Result<Value, String> {
+    use voxelport_core::{players, slp, Status};
+    let profile = profile_of(state, args).ok_or(NOT_FOUND)?;
+    let id = profile["id"].as_str().ok_or(NOT_FOUND)?;
+    if bds::is_bedrock_server(profile["type"].as_str().unwrap_or_default()) {
+        return Err("Player management requires a Java server.".into());
+    }
+    let dir = dir_of(&profile);
+    if action == "list" {
+        let status = match profile["port"].as_u64().and_then(|p| u16::try_from(p).ok()) {
+            Some(port) if is_running(state,id) => slp::player_status(port, std::time::Duration::from_millis(1500)).await,
+            _ => None,
+        };
+        let running = is_running(state, id);
+        let online = if running { state.server.online_names() } else { vec![] };
+        return tokio::task::spawn_blocking(move || players::list(&dir, running, &online, status.as_ref()))
+            .await.map_err(|e| e.to_string())?;
+    }
+    let name = str_arg(args, "name").unwrap_or_default();
+    let command = players::command(action, name)?;
+    let _gate = crate::ipc::START_GATE.try_lock().map_err(|_| "Wait for the server operation to finish.")?;
+    if is_running(state, id) {
+        if state.server.status() != Status::Online || !state.server.send_command(&command).await {
+            return Err("The server console is not ready.".into());
+        }
+        return Ok(json!({"ok":true,"sent":true}));
+    }
+    if crate::backupservice::is_busy(state, id) {
+        return Err("Wait for the backup or restore to finish.".into());
+    }
+    players::stopped(&dir, action, name)?;
+    Ok(json!({"ok":true,"sent":false}))
+}

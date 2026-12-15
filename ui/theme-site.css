@@ -218,5 +218,34 @@ html[data-theme] .screen-title h1 { text-transform: lowercase; }
 html[data-theme] .screen-title h1::first-letter { text-transform: uppercase; }
 
 /* The server's sections are tabs now; their old buttons stay in the page (the tabs press them) but are not shown. */
-.has-tabs #srvSettingsBtn, .has-tabs #srvBackupsBtn, .has-tabs #srvFriendsBtn, .has-tabs #srvAddonsBtn, .has-tabs #srvFilesBtn { display: none; }
+.has-tabs #srvSettingsBtn, .has-tabs #srvBackupsBtn, .has-tabs #srvPlayersBtn, .has-tabs #srvFriendsBtn, .has-tabs #srvAddonsBtn, .has-tabs #srvFilesBtn { display: none; }
 .has-tabs > .screen-title { display: none; }
+
+/* ── Invite QR panel ──────────────────────────────────────────────────── */
+.qr-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 8px; }
+.qr-card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px; border: 1px solid var(--s-line); border-radius: var(--radius-sm); background: var(--s-paper); text-align: center; }
+.qr-head { width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.qr-frame { display: inline-flex; align-items: center; justify-content: center; padding: 6px; border-radius: 10px; background: #ffffff; border: 1px solid var(--s-line); }
+.qr-svg { display: block; width: 148px; height: 148px; max-width: 100%; }
+.qr-addr { font-family: var(--s-mono); font-size: .82rem; font-weight: 500; color: var(--s-ink); overflow-wrap: anywhere; user-select: text; }
+.qr-note { font-size: .76rem; line-height: 1.3; }
+.qr-copy { margin-top: 2px; }
+
+/* ── Add-on updates UI ────────────────────────────────────────────────── */
+.ad-installed-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ad-installed-head .set-group-title { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 0; }
+.ad-update-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ad-update-badge, .ad-item-badge { background: var(--s-gold-tint) !important; color: var(--s-ink) !important; border-color: var(--s-gold) !important; }
+.ad-name-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ad-item-actions { display: flex; align-items: center; gap: 8px; flex: none; flex-wrap: wrap; }
+
+/* ── Players panel ────────────────────────────────────────────────────── */
+.pl-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pl-head .set-group-title { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 0; }
+.pl-confirm { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border: 1.5px solid var(--s-gold); border-radius: var(--radius-sm); background: var(--s-gold-tint); color: var(--s-ink); }
+.pl-confirm-text { font-weight: 600; font-size: .92rem; overflow-wrap: anywhere; flex: 1; min-width: 180px; }
+.pl-form { display: flex; gap: 8px; flex-wrap: wrap; }
+.pl-form input { flex: 1; min-width: 160px; }
+.pl-row-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+html[data-theme] .pl-tag-op { background: var(--s-gold-tint); color: var(--s-ink); border-color: var(--s-gold); }
+html[data-theme] .pl-tag-ban { background: var(--s-red-tint); color: var(--s-red); border-color: var(--s-red); }

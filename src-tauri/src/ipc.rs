@@ -26,7 +26,7 @@ pub async fn ipc(state: State<'_, AppState>, channel: String, args: Value) -> Re
     dispatch(&state, &channel, args).await
 }
 
-const LONG_JOBS: &[&str] = &["server:install", "server:changeVersion", "modpack:install", "java:install", "legacy:run", "addons:install", "server:import"];
+const LONG_JOBS: &[&str] = &["server:install", "server:changeVersion", "modpack:install", "java:install", "legacy:run", "addons:install", "addons:update", "server:import"];
 
 fn str_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args.get(key).and_then(Value::as_str)
@@ -161,6 +161,11 @@ async fn dispatch(state: &AppState, channel: &str, args: Value) -> Result<Value,
         "server:changeVersion" => Ok(serversetup::change_version(state, &args).await),
 
         // Plugins and mods, modpacks, Bedrock players, and what is really installed.
+        "addons:checkUpdates" => Ok(addonsetup::check_updates(state, &args).await),
+        "addons:update" => Ok(addonsetup::update(state, &args).await),
+        "players:list" | "players:kick" | "players:ban" | "players:unban" | "players:op" | "players:deop" => {
+            Ok(serverconfig::players_call(state, &args, &channel["players:".len()..]).await.unwrap_or_else(|e| json!({"ok":false,"error":e})))
+        }
         "addons:get" => addonsetup::addons_get(state, &args).await,
         "addons:search" => Ok(addonsetup::addons_search(state, &args).await),
         "addons:install" => Ok(addonsetup::addons_install(state, &args).await),
@@ -210,8 +215,14 @@ async fn start_server(state: &AppState, args: &Value) -> Result<Value, String> {
     }
 }
 
+// Serialize starts and automatic wakes with stopped-server changes.
+pub(crate) static START_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// `retried` marks the one automatic restart after a server reported needing a newer Java.
 pub async fn start_profile(state: &AppState, id: &str, retried: bool) -> Result<Value, String> {
+    let Ok(_gate) = START_GATE.try_lock() else {
+        return Ok(json!({"ok":false,"error":"A server operation is in progress. Try again shortly."}));
+    };
     if !discord::current_gate(state).allowed {
         discord::emit_state(state);
         return Ok(discord::gate_refusal(state));

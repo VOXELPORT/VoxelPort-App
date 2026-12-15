@@ -72,6 +72,7 @@ function setRunningUI(on) {
     share.classList.add('hidden');
     ping.textContent = '—';
     players.textContent = '0';
+    if (typeof resetManualQr === 'function') resetManualQr();
   }
 }
 
@@ -157,6 +158,7 @@ window.vp.on('tunnel:status', (s) => {
 window.vp.on('tunnel:assigned', ({ port, host }) => {
   address.textContent = `${host}:${port}`;
   share.classList.remove('hidden');
+  if (typeof renderManualQr === 'function') renderManualQr();
 });
 
 window.vp.on('tunnel:players', (n) => { players.textContent = String(n); });
@@ -197,9 +199,44 @@ function wireInviteButtons(mainBtn, altBtn, getData) {
 window.wireInviteButtons = wireInviteButtons;
 
 // The manual tunnel has no server name or version: just the address.
-wireInviteButtons($('inviteBtn'), $('inviteAltBtn'), () => (address.textContent && address.textContent !== '—'
+const getManualInviteData = () => (address.textContent && address.textContent !== '—'
   ? { address: address.textContent }
-  : null));
+  : null);
+wireInviteButtons($('inviteBtn'), $('inviteAltBtn'), getManualInviteData);
+
+const manualQrToggleBtn = $('manualQrToggleBtn');
+const manualQrPanel = $('manualQrPanel');
+let manualQrOpen = false;
+function renderManualQr() {
+  if (!manualQrToggleBtn || !manualQrPanel) return;
+  const data = getManualInviteData();
+  const hasAny = Boolean(data && VPInvite.buildQrEntries(data).length);
+  manualQrToggleBtn.classList.toggle('hidden', !hasAny);
+  if (!hasAny) {
+    manualQrOpen = false;
+    manualQrPanel.classList.add('hidden');
+    manualQrPanel.replaceChildren();
+    manualQrToggleBtn.setAttribute('aria-expanded', 'false');
+    manualQrToggleBtn.textContent = t('Show QR code');
+    return;
+  }
+  manualQrToggleBtn.setAttribute('aria-expanded', String(manualQrOpen));
+  manualQrToggleBtn.textContent = manualQrOpen ? t('Hide QR code') : t('Show QR code');
+  manualQrPanel.classList.toggle('hidden', !manualQrOpen);
+  if (manualQrOpen) VPInvite.renderQrPanel(manualQrPanel, data, t);
+  else manualQrPanel.replaceChildren();
+}
+function resetManualQr() {
+  manualQrOpen = false;
+  if (manualQrPanel) { manualQrPanel.classList.add('hidden'); manualQrPanel.replaceChildren(); }
+  if (manualQrToggleBtn) { manualQrToggleBtn.setAttribute('aria-expanded', 'false'); manualQrToggleBtn.textContent = t('Show QR code'); }
+}
+if (manualQrToggleBtn) {
+  manualQrToggleBtn.addEventListener('click', () => {
+    manualQrOpen = !manualQrOpen;
+    renderManualQr();
+  });
+}
 
 // ─── Announcements from the relay's operator ─────────────────────────────
 // "The VoxelPort relay will restart." The relay sends the text and how many seconds are left; this adds
