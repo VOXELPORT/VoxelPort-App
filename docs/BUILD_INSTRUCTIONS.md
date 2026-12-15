@@ -117,6 +117,26 @@ A development build only looks for the old app where `VOXELPORT_LEGACY_DIR` poin
 The six scripts delete only the identity files the gate creates in that data folder (`device-token.json`, `discord-gate.json`,
 `app-session.json`) and ends only the processes it started, by PID.
 
+### Cloud backups (Google Drive)
+
+Cloud backups copy each server's backups into the person's own Google Drive, using the `drive.file` permission only (VoxelPort sees
+just the files it made). No VoxelPort server is involved. A build needs a Google OAuth client, given at build time:
+
+1. In Google Cloud Console, make a project, enable the **Google Drive API**, and set up the **OAuth consent screen** (External,
+   app name VoxelPort, scope `https://www.googleapis.com/auth/drive.file`, which is a non-sensitive scope).
+2. Under **Credentials**, create an **OAuth client ID** of type **Desktop app**.
+3. Put the JSON file Google offers to download as `google-oauth-client.json` in the signing-key folder (`~/.voxelport-update-signing`),
+   where `tools/build-release.mjs` reads it, or build with `VOXELPORT_GOOGLE_CLIENT_ID` and `VOXELPORT_GOOGLE_CLIENT_SECRET` set. Google says a desktop
+   app's client secret cannot be kept secret, so it is protected by PKCE and the loopback redirect, but keep it out of the repo anyway.
+
+Without the client ID the Cloud backups section and the Google Drive card are simply hidden. The person's refresh token is
+stored only when the OS can encrypt it (DPAPI / keychain), in `google-drive.json` in the app's data folder.
+
+`tools/fake-gdrive.mjs` stands in for Google (it checks PKCE and `state`, and speaks resumable uploads). A debug build uses it with
+`VOXELPORT_GDRIVE_API=http://127.0.0.1:<port>`. `tools/e2e-cloud.mjs` covers connecting, uploads after each backup (one piece failing
+and resumed), keeping the newest in the cloud, restoring (with a tampered download refused), bringing a world over from another
+server, deleting and disconnecting (25 checks; same arguments as the install script, test folder `...\e2e-cloud`).
+
 ## Release build and installer
 
 ```
@@ -138,7 +158,7 @@ It refuses to build if the version in `Cargo.toml` and `tauri.conf.json` differ,
 key it is about to sign with (an update signed with the wrong key would be refused by every installed copy). Nothing is uploaded.
 
 The development build keeps its own identity (`in.voxelport.app.dev`, product name "VoxelPort Tauri Dev") so it never touches a person's real data; the release
-config only overrides the name, identifier and installer settings. The current version is **2.0.6** (2.0.0 was the first stable release; the betas were 2.0.0-beta.1 and 2.0.0-beta.2), chosen to continue above the Electron app's 1.17.1; change it in
+config only overrides the name, identifier and installer settings. The current version is **2.0.7** (2.0.0 was the first stable release; the betas were 2.0.0-beta.1 and 2.0.0-beta.2), chosen to continue above the Electron app's 1.17.1; change it in
 `src-tauri/Cargo.toml`, `crates/voxelport-core/Cargo.toml`, `src-tauri/tauri.conf.json` and `package.json` together (the script checks the first and third).
 
 The installer is **not code-signed**: Windows shows an "unknown publisher" warning (SmartScreen) until a code-signing certificate is added. That is separate from the update

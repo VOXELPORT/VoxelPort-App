@@ -10,7 +10,7 @@ use voxelport_core::{bds, StartConfig, Status};
 
 use voxelport_core::profiles;
 
-use crate::{addonsetup, appmisc, legacyimport, updatesetup, backupservice, catalog, discord, insights, javasetup, secrets, serverconfig, serversetup, sleepservice, sys, tunnelsetup, AppState};
+use crate::{addonsetup, appmisc, cloudbackup, legacyimport, updatesetup, backupservice, catalog, discord, insights, javasetup, secrets, serverconfig, serversetup, sleepservice, sys, tunnelsetup, AppState};
 
 /// Every channel the screens can call (generated from preload.js). Anything else is refused.
 const KNOWN: &[&str] = include!("channels.in");
@@ -158,6 +158,17 @@ async fn dispatch(state: &AppState, channel: &str, args: Value) -> Result<Value,
         "backup:delete" => backupservice::delete(state, &args),
         "backup:openFolder" => Ok(backupservice::open_folder(state, &args)),
         "backup:restore" => Ok(backupservice::restore(state, &args).await),
+        // Copies of backups in the person's own Google Drive.
+        "cloud:state" => Ok(cloudbackup::status(state)),
+        "cloud:connect" => Ok(cloudbackup::connect(state).await),
+        "cloud:cancelConnect" => Ok(cloudbackup::cancel_connect(state)),
+        "cloud:disconnect" => Ok(cloudbackup::disconnect(state).await),
+        "cloud:info" => Ok(cloudbackup::info(state, &args).await),
+        "cloud:settings:set" => Ok(cloudbackup::set_settings(state, &args)),
+        "cloud:uploadNow" => Ok(cloudbackup::upload_now(state, &args)),
+        "cloud:restore" => Ok(cloudbackup::restore(state, &args).await),
+        "cloud:delete" => Ok(cloudbackup::delete(state, &args).await),
+        "cloud:cancel" => Ok(cloudbackup::cancel(state)),
         "server:changeVersion" => Ok(serversetup::change_version(state, &args).await),
 
         // Plugins and mods, modpacks, Bedrock players, and what is really installed.

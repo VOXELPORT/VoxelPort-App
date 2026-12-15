@@ -3,6 +3,7 @@
 mod addonsetup;
 mod appmisc;
 mod catalog;
+mod cloudbackup;
 mod backupservice;
 mod dialogs;
 mod discord;
@@ -88,6 +89,8 @@ pub struct AppState {
     /// Finding, downloading and (when asked) installing a newer version of the app.
     pub updater: voxelport_core::updater::Updater,
     pub backups: backupservice::Backups,
+    /// Copies of backups in the person's own Google Drive.
+    pub cloud: cloudbackup::Cloud,
     pub tunnels: tunnelsetup::TunnelState,
     /// How many players are on the running server.
     pub players: AtomicU32,
@@ -208,6 +211,7 @@ fn main() {
             let install = record_install(&data_dir, (voxelport_core::account::system_clock())());
             let loaded = load_or_create_token(&data_dir, secrets.as_ref());
             let account = AppAccount::new(discord::account_options(&data_dir, loaded.token.clone(), secrets.clone()));
+            let cloud = cloudbackup::new(&data_dir, secrets.clone());
             app.manage(AppState {
                 app: app.handle().clone(),
                 data_dir,
@@ -245,6 +249,7 @@ fn main() {
                     )
                 },
                 backups: backupservice::Backups::default(),
+                cloud,
                 tunnels: tunnelsetup::TunnelState::default(),
                 players: AtomicU32::new(0),
                 long_jobs: AtomicU32::new(0),

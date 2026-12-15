@@ -43,6 +43,8 @@
     'tunnel:region',
     'tunnel:notice',
     'backup:progress',
+    'cloud:progress',
+    'cloud:state',
   ]);
 
   window.vp = {
@@ -134,6 +136,20 @@
     remove: (id, name) => call('backup:delete', { id, name }),
     setSettings: (id, settings) => call('backup:settings:set', { id, settings }),
     openFolder: (id) => call('backup:openFolder', { id }),
+  },
+
+  // Copies of backups in the person's own Google Drive.
+  cloud: {
+    state: () => call('cloud:state'),
+    connect: () => call('cloud:connect'),
+    cancelConnect: () => call('cloud:cancelConnect'),
+    disconnect: () => call('cloud:disconnect'),
+    info: (id, from) => call('cloud:info', from ? { id, from } : { id }),
+    setSettings: (id, settings) => call('cloud:settings:set', { id, settings }),
+    uploadNow: (id) => call('cloud:uploadNow', { id }),
+    restore: (id, fileId, from) => call('cloud:restore', from ? { id, fileId, from } : { id, fileId }),
+    remove: (id, fileId) => call('cloud:delete', { id, fileId }),
+    cancel: () => call('cloud:cancel'),
   },
 
   sleep: {

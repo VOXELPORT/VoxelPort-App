@@ -35,6 +35,14 @@ if (pub !== wanted) throw new Error('UPDATE_PUBLIC_KEY in src-tauri/src/updatese
 
 const env = { ...process.env, TAURI_SIGNING_PRIVATE_KEY_PATH: keyFile, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: fs.readFileSync(passwordFile, 'utf8').trim() };
 const cli = path.join(repo, 'node_modules', '@tauri-apps', 'cli', 'tauri.js');
+// Cloud backups need the Google OAuth client ("Desktop app") baked in at build time; without it the feature is hidden. It comes from
+// the environment, or from google-oauth-client.json (the file Google Cloud Console downloads) in the key folder. Never printed.
+const googleFile = path.join(keyDir, 'google-oauth-client.json');
+if (!env.VOXELPORT_GOOGLE_CLIENT_ID && fs.existsSync(googleFile)) {
+  const g = JSON.parse(fs.readFileSync(googleFile, 'utf8')).installed || {};
+  if (g.client_id && g.client_secret) Object.assign(env, { VOXELPORT_GOOGLE_CLIENT_ID: g.client_id, VOXELPORT_GOOGLE_CLIENT_SECRET: g.client_secret });
+}
+if (!env.VOXELPORT_GOOGLE_CLIENT_ID) console.warn(`WARNING: no Google OAuth client (VOXELPORT_GOOGLE_CLIENT_ID, or ${googleFile}), so this build has no cloud backups. See docs/BUILD_INSTRUCTIONS.md.`);
 console.log(`Building VoxelPort ${version} …`);
 execFileSync(process.execPath, [cli, 'build', '--config', 'src-tauri/tauri.release.conf.json', '--bundles', 'nsis'], { cwd: repo, env, stdio: 'inherit' });
 

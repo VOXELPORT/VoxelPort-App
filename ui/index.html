@@ -557,6 +557,34 @@
         <div class="bk-list" id="bkList"></div>
       </div>
 
+      <div class="set-group hidden" id="cloudGroup">
+        <div class="set-group-title">Cloud backups</div>
+        <p class="hint">Keep copies in your own Google Drive, so a broken or lost PC does not take your world with it. VoxelPort can only see the files it puts there, never the rest of your Drive. You can disconnect at any time.</p>
+        <div class="bk-actions">
+          <button class="primary" id="cloudConnectBtn" type="button">Connect Google Drive</button>
+          <button class="ghost small hidden" id="cloudCancelConnectBtn" type="button">Cancel</button>
+          <span class="hint" id="cloudWho"></span>
+          <button class="link-btn hidden" id="cloudDisconnectBtn" type="button">Disconnect</button>
+        </div>
+        <div class="cloud-on hidden" id="cloudOn">
+          <label class="toggle-row">
+            <input type="checkbox" id="cloudEnabled" />
+            <span><b>Copy backups to Google Drive</b><span class="hint">Each new backup is uploaded in the background. Only the newest ones are kept there.</span></span>
+          </label>
+          <div class="bk-fields">
+            <label class="field"><span class="label">Keep in the cloud</span><select id="cloudKeep"></select></label>
+            <label class="field"><span class="label">Show backups from</span><select id="cloudFrom"></select></label>
+          </div>
+          <div class="bk-actions">
+            <button class="ghost" id="cloudUploadBtn" type="button">Upload newest now</button>
+            <button class="ghost small hidden" id="cloudStopBtn" type="button">Stop</button>
+          </div>
+          <div class="progress-track hidden" id="cloudProgress"><div class="progress-fill" id="cloudFill"></div></div>
+          <div class="hint" id="cloudStatus" aria-live="polite"></div>
+          <div class="bk-list" id="cloudList"></div>
+        </div>
+      </div>
+
       <div class="set-group">
         <div class="set-group-title">Auto-sleep</div>
         <label class="toggle-row">
@@ -834,6 +862,10 @@
           <div id="acctAddrs"></div>
           <p class="acct-note" id="acctAddrNote"></p>
         </div>
+        <div class="acct-card hidden" id="acctDriveCard">
+          <h2>Google Drive</h2>
+          <div class="acct-row"><span class="what"><b id="acctDriveWho">Not connected</b><span>Cloud copies of your world backups, in your own Drive. Turn them on per server in Backups.</span></span><button class="ghost small" id="acctDriveBtn" type="button">Connect</button></div>
+        </div>
         <div class="acct-card" id="acctPaymentsCard" hidden>
           <h2>Payments</h2>
           <div id="acctPayments"></div>
@@ -903,6 +935,7 @@
   <script src="friends-ui.js"></script>
   <script src="settings.js"></script>
   <script src="backups-ui.js"></script>
+  <script src="cloud-ui.js"></script>
   <script src="addons-ui.js"></script>
   <script src="files-ui.js"></script>
   <script src="support.js"></script>

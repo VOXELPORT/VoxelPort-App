@@ -209,6 +209,7 @@ fn idle(state: &AppState) -> bool {
         && !state.bedrock_busy.load(SeqCst)
         && state.long_jobs.load(SeqCst) == 0
         && crate::backupservice::none_busy(state)
+        && !crate::cloudbackup::busy(state)
 }
 
 const AUTO_LOOK_EVERY: Duration = Duration::from_secs(60);

@@ -44,6 +44,11 @@ pub fn opener() -> OpenExternal {
             true
         });
     }
+    // A development build can open sign-in pages in a chosen browser instead of the default one (VOXELPORT_BROWSER=<path to its exe>).
+    #[cfg(debug_assertions)]
+    if let Ok(exe) = std::env::var("VOXELPORT_BROWSER") {
+        return Arc::new(move |url: &str| std::process::Command::new(&exe).arg(url).spawn().is_ok());
+    }
     Arc::new(|url: &str| secrets::open_url(url))
 }
 

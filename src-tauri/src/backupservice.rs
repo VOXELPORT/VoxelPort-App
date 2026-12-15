@@ -304,6 +304,7 @@ pub async fn create(state: &AppState, id: &str, reason: &str) -> Value {
             if live {
                 log(state, &format!("[VoxelPort] Backup saved ({}).", created.name));
             }
+            crate::cloudbackup::after_backup(state, id, &created.name);
             json!({ "ok": true, "backup": created.to_json() })
         }
         Err(e) => {

@@ -15,6 +15,7 @@ pub mod diagnostics;
 pub mod cracked;
 mod fsutil;
 pub mod gate;
+pub mod gdrive;
 pub mod identity;
 pub mod java;
 pub mod legacy_import;
