@@ -12,8 +12,8 @@
       {
         "label": "main",
         "title": "VoxelPort (Tauri dev)",
-        "width": 640,
-        "height": 800,
+        "width": 1100,
+        "height": 700,
         "minWidth": 540,
         "minHeight": 640
       }
