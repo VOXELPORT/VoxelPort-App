@@ -46,6 +46,17 @@ The core is free. Supporter plans add extras such as custom addresses and voice 
 
 The apps are not code-signed yet. On Windows click **More info › Run anyway**; on a Mac, the first launch needs **Open Anyway** in System Settings › Privacy & Security ([details](docs/MACOS.md)). The Mac build is behind the Windows one right now (Windows is on 2.0.7, the Mac on 2.0.3): the newest Mac build will follow after 20 December 2026. See the [releases](https://github.com/VOXELPORT/VoxelPort-App/releases).
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). VoxelPort has applied to the SignPath Foundation program; until it is accepted, the Windows installer is not code-signed.
+
+Windows installers are built from this repository's source by [GitHub Actions](.github/workflows/build-windows.yml), and each release is approved for signing by hand.
+
+- Committers and reviewers: [VOXELPORT organization members](https://github.com/orgs/VOXELPORT/people)
+- Approvers: [VOXELPORT owners](https://github.com/orgs/VOXELPORT/people?query=role%3Aowner)
+
+Privacy: what the app sends and where is described in the [privacy notice](https://voxelport.in/legal#privacy-notice). It talks to VoxelPort's relay and accounts service to host your server, to GitHub to check for updates, to voxelport.in for news, and to Google Drive only if you turn on cloud backups.
+
 ## For developers
 
 ```bash

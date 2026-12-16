@@ -1,0 +1,56 @@
+# Builds the Windows installer from this repository's source on GitHub's servers, so every release binary can be traced back
+# to a commit (SignPath Foundation signs only binaries built this way). The installer is uploaded as a build artifact.
+#
+# Not here, on purpose: the app's own update signature (minisign). tools/build-release.mjs adds it on the maintainer's PC, so the
+# update key never leaves that PC. Once SignPath Foundation accepts the project, a signing step is added after the build.
+#
+# The Google client for cloud backups comes from the repository secrets VOXELPORT_GOOGLE_CLIENT_ID and
+# VOXELPORT_GOOGLE_CLIENT_SECRET. Without them the build still succeeds, with cloud backups hidden.
+name: Build Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install the Tauri CLI
+        run: npm ci
+
+      - name: Build the installer
+        env:
+          VOXELPORT_GOOGLE_CLIENT_ID: ${{ secrets.VOXELPORT_GOOGLE_CLIENT_ID }}
+          VOXELPORT_GOOGLE_CLIENT_SECRET: ${{ secrets.VOXELPORT_GOOGLE_CLIENT_SECRET }}
+        run: npx tauri build --config src-tauri/tauri.release.conf.json --bundles nsis
+
+      - name: Checksum
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower() + "  " + $exe.Name | Tee-Object -FilePath target/release/bundle/nsis/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoxelPort-windows-installer
+          path: |
+            target/release/bundle/nsis/*-setup.exe
+            target/release/bundle/nsis/SHA256SUMS.txt
+          if-no-files-found: error
