@@ -27,6 +27,7 @@ The desktop app for **Windows** and **macOS**, built with Tauri and Rust. Create
 - **Java set up for you.** The app installs the Java a server needs.
 - **Mods, plugins and modpacks.** Search and install from Modrinth with the libraries they need, import `.mrpack` modpacks, and see when newer versions are out. Updating takes a backup first.
 - **Backups you can undo.** Automatic backups on a schedule, restore with a "before restore" copy, and a version-change helper.
+- **Cloud backups in your own Google Drive.** Optional copies of each server's backups in your Drive, restored with a size and SHA-256 check, so a dead disk or a new PC doesn't cost you the world. VoxelPort asks only for the `drive.file` permission (the files it makes) and never sees your Drive; nothing passes through VoxelPort's servers.
 - **Know who is online.** A Players screen with kick, ban, unban, op and deop, and a friends-only whitelist.
 - **Friendlier running.** Auto-sleep and wake-on-join, plain-language crash explanations, a CPU, memory and TPS panel, and a file editor for settings files.
 - **Easy invites.** Copy an invite message or show a QR code for the Java and Bedrock addresses.
@@ -40,10 +41,10 @@ The core is free. Supporter plans add extras such as custom addresses and voice 
 | Platform | Get it |
 |---|---|
 | Windows 10 and 11 (64-bit) | [VoxelPort-Setup.exe](https://github.com/VOXELPORT/VoxelPort-App/releases/latest/download/VoxelPort-Setup.exe) |
-| macOS 11+ (Apple silicon and Intel) | [VoxelPort-macOS.dmg](https://github.com/VOXELPORT/VoxelPort-App/releases/latest/download/VoxelPort-macOS.dmg) |
+| macOS 11+ (Apple silicon and Intel) | [VoxelPort-macOS.dmg](https://github.com/VOXELPORT/VoxelPort-App/releases/download/v2.0.3/VoxelPort-macOS.dmg) (2.0.3) |
 | Linux | the [terminal app](https://github.com/VOXELPORT/Voxelport-cli) |
 
-The apps are not code-signed yet. On Windows click **More info › Run anyway**; on a Mac, the first launch needs **Open Anyway** in System Settings › Privacy & Security ([details](docs/MACOS.md)). The Mac build is behind the Windows one right now: the newest Mac build will follow after 20 December 2026. See the [releases](https://github.com/VOXELPORT/VoxelPort-App/releases).
+The apps are not code-signed yet. On Windows click **More info › Run anyway**; on a Mac, the first launch needs **Open Anyway** in System Settings › Privacy & Security ([details](docs/MACOS.md)). The Mac build is behind the Windows one right now (Windows is on 2.0.7, the Mac on 2.0.3): the newest Mac build will follow after 20 December 2026. See the [releases](https://github.com/VOXELPORT/VoxelPort-App/releases).
 
 ## For developers
 
