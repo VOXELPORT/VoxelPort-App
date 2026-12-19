@@ -63,11 +63,15 @@ function renderCards() {
     icon.textContent = ({ paper: 'P', fabric: 'F', forge: 'Fo', neoforge: 'N', vanilla: 'V', 'bedrock-server': 'B' })[profile.type] || 'M';
     icon.setAttribute('aria-hidden', 'true');
 
+    const ram = profile.maxRamMb;
+    const memory = !window.VPBedrockServer.isProfile(profile) && Number.isFinite(ram) && ram > 0
+      ? ' · ' + (ram % 1024 === 0 ? (ram / 1024) + ' GB' : ram + ' MB') + ' RAM'
+      : '';
     const info = document.createElement('div');
     info.className = 'server-card-info';
     info.innerHTML = `
       <div class="server-card-name">${escapeHtml(profile.name)}</div>
-      <div class="server-card-meta">${escapeHtml(typeLabel(profile.type))} · ${escapeHtml(profile.version)}</div>
+      <div class="server-card-meta">${escapeHtml(typeLabel(profile.type))} · ${escapeHtml(profile.version)}${memory}</div>
       <div class="server-card-status">
         <span class="dot ${status === 'online' ? 'on' : (status === 'starting' || status === 'stopping') ? 'warn' : status === 'crashed' ? 'err' : ''}"></span>
         ${statusLabel(status)}${isPublic ? ' · <span class="public-badge">' + t('Public') + '</span>' : ''}

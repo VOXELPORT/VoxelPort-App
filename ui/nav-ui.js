@@ -63,8 +63,6 @@
     const list = document.createElement('div');
     list.setAttribute('role', 'tablist');
     list.setAttribute('aria-label', tr('Server sections'));
-    list.style.display = 'flex';
-    list.style.flexWrap = 'wrap';
     for (const tab of TABS) {
       const source = tab.button && $(tab.button);
       if (tab.button && (!source || source.classList.contains('hidden'))) continue;
@@ -82,9 +80,22 @@
   // Every screen change goes through showScreen: mark the sidebar and draw the server tabs.
   const show = window.showScreen;
   window.showScreen = function showScreenFramed(id) {
+    const previous = document.querySelector('.screen.active');
+    const previousTab = previous?.querySelector('.server-tabs [aria-selected="true"]')?.getBoundingClientRect();
     show(id);
     markNav(id);
-    if (SERVER_SCREENS.includes(id)) renderTabs(id);
+    if (!SERVER_SCREENS.includes(id)) return;
+    renderTabs(id);
+    if (!previousTab || previous.id === id || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const selected = $(id).querySelector('.server-tabs [aria-selected="true"]');
+    if (!selected) return;
+    const next = selected.getBoundingClientRect();
+    const start = next.width && Math.abs(previousTab.top - next.top) < 2
+      ? `translateX(${previousTab.left - next.left}px) scaleX(${previousTab.width / next.width})`
+      : 'scaleX(0)';
+    selected.animate([{ transform: start }, { transform: 'none' }], {
+      pseudoElement: '::after', duration: 220, easing: 'ease-out',
+    });
   };
   markNav((document.querySelector('.screen.active') || {}).id);
   // The server's name and its Plugins/Mods button are filled in just after the screen opens: draw the tabs again then.

@@ -4804,7 +4804,7 @@ dependencies = [
 
 [[package]]
 name = "voxelport-tauri"
-version = "2.0.7"
+version = "2.0.8"
 dependencies = [
  "aes-gcm",
  "getrandom 0.2.17",

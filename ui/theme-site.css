@@ -137,7 +137,8 @@ html[data-theme] .notice-banner { background: var(--s-card); color: var(--s-ink)
 .server-tabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--s-line); margin: 0 0 18px; }
 .server-tabs button { height: 40px; padding: 0 14px; border: 0; border-bottom: 2.5px solid transparent; margin-bottom: -1px; background: transparent; color: var(--s-soft); font: 600 .92rem/1 var(--s-body); cursor: pointer; }
 .server-tabs button:hover { color: var(--s-ink); }
-.server-tabs button[aria-selected="true"] { color: var(--s-ink); border-bottom-color: var(--s-grass); }
+.server-tabs button[aria-selected="true"] { color: var(--s-ink); position: relative; }
+.server-tabs button[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; background: var(--s-grass); transform-origin: left; }
 .server-tabs-name { width: 100%; font: 800 1.9rem/1.1 var(--s-serif); color: var(--s-ink); margin-bottom: 10px; display: flex; align-items: center; gap: 12px; }
 .server-tabs-crumb { width: 100%; font: 500 .8rem/1 var(--s-mono); color: var(--s-faint); margin-bottom: 8px; }
 .server-tabs-crumb button { all: unset; cursor: pointer; color: var(--s-soft); }
@@ -285,8 +286,9 @@ html[data-theme] .about-list dd { overflow-wrap: anywhere; }
 html[data-theme] .ad-search { flex-wrap: wrap; }
 html[data-theme] .ad-search input { min-width: 160px; }
 html[data-theme] .set-group, html[data-theme] .bk-item, html[data-theme] .ad-item, html[data-theme] .acct-card, html[data-theme] .share { min-width: 0; max-width: 100%; }
-.server-tabs [role="tablist"] { overflow-x: auto; flex-wrap: nowrap !important; max-width: 100%; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
-.server-tabs button { flex: none; white-space: nowrap; }
+.server-tabs { flex-shrink: 0; }
+.server-tabs [role="tablist"] { display: flex; flex-wrap: wrap; width: 100%; min-width: 0; row-gap: 2px; }
+.server-tabs [role="tab"] { flex: 0 1 auto; max-width: 100%; margin-bottom: 0; height: auto; min-height: 40px; padding-block: 6px; overflow-wrap: anywhere; }
 html[data-theme] .stats { flex-wrap: wrap; }
 @media (max-width: 860px) {
   .server-tabs-name { font-size: 1.5rem; }
