@@ -201,7 +201,7 @@ replaced, `UPDATE_PUBLIC_KEY` must change in the same release that people still 
 The first Windows key (made 2026-11-08, minisign id 77830C0071408D75) was lost, so the 2.0.3 release carries the new public key and
 Windows copies on 2.0.2 or older are updated to 2.0.3 by hand once; automatic updates resume from there.
 
-This key signs Windows updates only. macOS updates have a key of their own (`~/.voxelport-update-signing-mac`, `UPDATE_PUBLIC_KEY_MACOS`); see MACOS.md.
+This key signs Windows updates only. macOS builds are paused (VoxelPort is Windows only for now); they had a key of their own (`~/.voxelport-update-signing-mac`, `UPDATE_PUBLIC_KEY_MACOS`); see MACOS.md.
 
 To publish a version:
 

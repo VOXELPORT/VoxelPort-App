@@ -11,14 +11,14 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-5FAE3B?style=flat-square)](https://github.com/VOXELPORT/VoxelPort-App/blob/main/LICENSE)
 [![Release](https://img.shields.io/github/v/release/VOXELPORT/VoxelPort-App?style=flat-square&color=5FAE3B)](https://github.com/VOXELPORT/VoxelPort-App/releases/latest)
 <a href="https://github.com/VOXELPORT/VoxelPort-App/releases/latest/download/VoxelPort-Setup.exe"><img src="https://img.shields.io/badge/Download-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white&labelColor=15120F" alt="Download for Windows" height="36" /></a>
-<a href="https://github.com/VOXELPORT/VoxelPort-App/releases/latest/download/VoxelPort-macOS.dmg"><img src="https://img.shields.io/badge/Download-macOS-E8E8E8?style=for-the-badge&logo=apple&logoColor=black&labelColor=15120F" alt="Download for macOS" height="36" /></a>
+
 
 
 <a href="https://voxelport.in/download">Download</a> · <a href="https://voxelport.in/guides">Guides</a> · <a href="https://voxelport.in/features">Features</a> · <a href="https://voxelport.in/changelog">Changelog</a> · <a href="https://discord.gg/JAUfmey2fP">Discord</a>
 
 </div>
 
-The desktop app for **Windows** and **macOS**, built with Tauri and Rust. Create or import a server, press **Make public**, and share the address. Free and open source.
+The desktop app for **Windows**, built with Tauri and Rust. Create or import a server, press **Make public**, and share the address. Free and open source.
 
 ## What you get
 
@@ -41,10 +41,11 @@ The core is free. Supporter plans add extras such as custom addresses and voice 
 | Platform | Get it |
 |---|---|
 | Windows 10 and 11 (64-bit) | [VoxelPort-Setup.exe](https://github.com/VOXELPORT/VoxelPort-App/releases/latest/download/VoxelPort-Setup.exe) |
-| macOS 11+ (Apple silicon and Intel) | [VoxelPort-macOS.dmg](https://github.com/VOXELPORT/VoxelPort-App/releases/download/v2.0.3/VoxelPort-macOS.dmg) (2.0.3) |
 | Linux | the [terminal app](https://github.com/VOXELPORT/Voxelport-cli) |
 
-The apps are not code-signed yet. On Windows click **More info › Run anyway**; on a Mac, the first launch needs **Open Anyway** in System Settings › Privacy & Security ([details](docs/MACOS.md)). The Mac build is behind the Windows one right now (Windows is on 2.0.7, the Mac on 2.0.3): the newest Mac build will follow after 20 December 2026. See the [releases](https://github.com/VOXELPORT/VoxelPort-App/releases).
+The app is not code-signed yet, so Windows may warn the first time: click **More info › Run anyway**. See the [releases](https://github.com/VOXELPORT/VoxelPort-App/releases).
+
+**No Mac app for now.** VoxelPort is made for Windows (plus the terminal app for Linux). The Mac app that was released (2.0.3) gets no more updates or fixes. The macOS build code stays in this repository ([docs/MACOS.md](docs/MACOS.md)) in case Mac support comes back.
 
 ## Code signing policy
 
@@ -73,7 +74,7 @@ cargo build -p voxelport-tauri
 | `tools` | release build, end-to-end and smoke tests |
 | `docs` | build, architecture and platform notes |
 
-Prerequisites, the generated parts, the development switches and the release build: **[docs/BUILD_INSTRUCTIONS.md](docs/BUILD_INSTRUCTIONS.md)**. Building for macOS: **[docs/MACOS.md](docs/MACOS.md)**. Code layout: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**. Security model: [SECURITY.md of the previous app](https://github.com/VOXELPORT/VoxelPort-App/blob/v1.18.0/SECURITY.md).
+Prerequisites, the generated parts, the development switches and the release build: **[docs/BUILD_INSTRUCTIONS.md](docs/BUILD_INSTRUCTIONS.md)**. Building for macOS (paused): **[docs/MACOS.md](docs/MACOS.md)**. Code layout: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**. Security model: [SECURITY.md of the previous app](https://github.com/VOXELPORT/VoxelPort-App/blob/v1.18.0/SECURITY.md).
 
 Related: [relay](https://github.com/VOXELPORT/relay) · [voxelport-agent](https://github.com/VOXELPORT/voxelport-agent) · [Voxelport-cli](https://github.com/VOXELPORT/Voxelport-cli) · [website](https://github.com/VOXELPORT/website)
 

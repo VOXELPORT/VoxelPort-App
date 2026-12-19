@@ -1,10 +1,12 @@
 # VoxelPort on macOS
 
+> **Paused (19 December 2026):** VoxelPort is Windows only for now, plus the terminal app for Linux. There are no new Mac builds, and the Mac app that was released (2.0.3) gets no more updates or fixes. This page is kept for anyone who still has 2.0.3 and for building a Mac version again later.
+
 One download works on every Mac from macOS 11 (Big Sur) on, Apple silicon (M1 and later) and Intel alike.
 
 ## Install
 
-1. Download **[VoxelPort-macOS.dmg](https://github.com/VOXELPORT/VoxelPort-App/releases/latest/download/VoxelPort-macOS.dmg)**.
+1. Download **[VoxelPort-macOS.dmg](https://github.com/VOXELPORT/VoxelPort-App/releases/download/v2.0.3/VoxelPort-macOS.dmg)** (2.0.3, the last Mac build).
 2. Open it and drag **VoxelPort** into **Applications**.
 3. Open VoxelPort from Applications. The first time, macOS says it "cannot verify the developer" because the app is not
    signed with a paid Apple Developer ID yet:
