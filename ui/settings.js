@@ -82,6 +82,15 @@ function buildField(def, value) {
       input.value = value;
     }
     wrap.append(label, input);
+    // At Christmas: one press writes a festive server message (season.js). Nothing changes until "Save".
+    if (def.key === 'motd' && window.VPSeason && window.VPSeason.on) {
+      const festive = document.createElement('button');
+      festive.type = 'button';
+      festive.className = 'xmas-motd';
+      festive.textContent = t('Use a Christmas message');
+      festive.addEventListener('click', () => { input.value = window.VPSeason.MOTD; });
+      wrap.append(festive);
+    }
   }
   input.dataset.key = def.key;
   input.dataset.type = def.type;

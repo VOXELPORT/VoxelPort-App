@@ -518,4 +518,11 @@
   'Nothing yet.': 'Chưa có gì.',
   'Done': 'Xong',
   'Failed': 'Thất bại',
+  'Use a Christmas message': "Dùng lời chúc Giáng sinh",
+  'Merry Christmas!': "Giáng sinh vui vẻ!",
+  'Merry Christmas, {name}!': "Giáng sinh vui vẻ, {name}!",
+  'Your server is online. Enjoy the holidays!': "Máy chủ của bạn đang trực tuyến. Chúc kỳ nghỉ vui!",
+  'Start a server and invite your friends for the holidays.': "Khởi động máy chủ và mời bạn bè chơi dịp lễ.",
+  'Hide decorations': "Ẩn trang trí",
+  'Show decorations': "Hiện trang trí",
 };

@@ -40,12 +40,12 @@ The core is free. Supporter plans add extras such as custom addresses and voice 
 
 | Platform | Get it |
 |---|---|
-| Windows 10 and 11 (64-bit) | [VoxelPort-Setup.exe](https://github.com/VOXELPORT/VoxelPort-App/releases/latest/download/VoxelPort-Setup.exe) |
-| Linux | the [terminal app](https://github.com/VOXELPORT/Voxelport-cli) |
+| Windows 10 and 11 (64-bit) | the [Microsoft Store](https://apps.microsoft.com/detail/9NGRX9CFNBD6) (recommended: signed by Microsoft, updated by the Store) |
+| Linux, and servers you run yourself | the [VoxelPort agent](https://cli.voxelport.in/agent/) |
 
-The app is not code-signed yet, so Windows may warn the first time: click **More info › Run anyway**. See the [releases](https://github.com/VOXELPORT/VoxelPort-App/releases).
+Without the Store there is also [VoxelPort-Setup.exe](https://github.com/VOXELPORT/VoxelPort-App/releases/latest/download/VoxelPort-Setup.exe). It is not code-signed yet, so Windows may warn the first time: click **More info › Run anyway**. See the [releases](https://github.com/VOXELPORT/VoxelPort-App/releases).
 
-**No Mac app for now.** VoxelPort is made for Windows (plus the terminal app for Linux). The Mac app that was released (2.0.3) gets no more updates or fixes. The macOS build code stays in this repository ([docs/MACOS.md](docs/MACOS.md)) in case Mac support comes back.
+**No Mac app for now.** The Mac app that was released (2.0.3) gets no more updates or fixes. The macOS build code stays in this repository ([docs/MACOS.md](docs/MACOS.md)) in case Mac support comes back.
 
 ## Code signing policy
 
@@ -68,7 +68,7 @@ cargo build -p voxelport-tauri
 
 | Folder | What it is |
 |---|---|
-| `crates/voxelport-core` | servers, backups, add-ons, accounts, the relay tunnel (shared with the agent and the terminal app) |
+| `crates/voxelport-core` | servers, backups, add-ons, accounts, the relay tunnel (shared with the agent) |
 | `src-tauri` | the Tauri shell: windows, commands and the updater |
 | `ui` | the app's screens (HTML, CSS and plain JavaScript) |
 | `tools` | release build, end-to-end and smoke tests |

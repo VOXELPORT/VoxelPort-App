@@ -298,7 +298,7 @@ pub async fn delete_profile(state: &AppState, args: &Value) -> Value {
     let dir = PathBuf::from(profile["serverDir"].as_str().unwrap_or_default());
 
     let p = state.app.path();
-    let keep: Vec<PathBuf> = [p.home_dir(), p.desktop_dir(), p.document_dir(), p.download_dir(), p.data_dir(), p.app_data_dir(), p.temp_dir()].into_iter().flatten().collect();
+    let keep: Vec<PathBuf> = [p.home_dir(), p.desktop_dir(), p.document_dir(), p.download_dir(), p.data_dir(), p.app_data_dir(), p.temp_dir()].into_iter().flatten().chain([state.data_dir.clone()]).collect();
     let others: Vec<PathBuf> = profiles::list(&state.data_dir).iter().filter(|o| o["id"] != id).filter_map(|o| o["serverDir"].as_str().map(PathBuf::from)).collect();
     let check = check_deletable(&dir, &keep, &others);
     let folder_gone = check == Err(Refusal::Missing);

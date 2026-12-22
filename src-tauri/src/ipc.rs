@@ -173,7 +173,7 @@ async fn dispatch(state: &AppState, channel: &str, args: Value) -> Result<Value,
 
         // Plugins and mods, modpacks, Bedrock players, and what is really installed.
         "news:get" => Ok(match tokio::task::spawn_blocking(voxelport_core::news::fetch).await {
-            Ok(Ok(items)) => json!({"ok":true,"items":items}),
+            Ok(Ok(items)) => json!({"ok":true,"items":if sys::is_store_build() { voxelport_core::news::without_releases(items) } else { items }}),
             Ok(Err(e)) => json!({"ok":false,"error":e}),
             Err(e) => json!({"ok":false,"error":e.to_string()}),
         }),

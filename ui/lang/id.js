@@ -516,4 +516,11 @@
   'Nothing yet.': 'Belum ada.',
   'Done': 'Selesai',
   'Failed': 'Gagal',
+  'Use a Christmas message': "Pakai pesan Natal",
+  'Merry Christmas!': "Selamat Natal!",
+  'Merry Christmas, {name}!': "Selamat Natal, {name}!",
+  'Your server is online. Enjoy the holidays!': "Servermu online. Selamat berlibur!",
+  'Start a server and invite your friends for the holidays.': "Jalankan server dan ajak temanmu main saat liburan.",
+  'Hide decorations': "Sembunyikan hiasan",
+  'Show decorations': "Tampilkan hiasan",
 };

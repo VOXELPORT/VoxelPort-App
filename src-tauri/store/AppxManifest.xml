@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Microsoft Store package. tools/build-store.mjs fills in the version and packs it. The identity and publisher are the ones
+     of the existing Store listing (9NGRX9CFNBD6): with them, people who have the old Store app get this as a normal update. -->
+<Package
+   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+   IgnorableNamespaces="uap rescap">
+  <Identity Name="VoxelPort.Voxelport"
+    ProcessorArchitecture="x64"
+    Publisher="CN=7BCD0C82-76E6-4816-9510-432674891EAF"
+    Version="{{VERSION}}" />
+  <Properties>
+    <DisplayName>Voxelport</DisplayName>
+    <PublisherDisplayName>VoxelPort</PublisherDisplayName>
+    <Description>VoxelPort: host a Minecraft server from your PC, no port forwarding.</Description>
+    <Logo>assets\StoreLogo.png</Logo>
+  </Properties>
+  <Resources>
+    <Resource Language="en-US" />
+  </Resources>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+  <Applications>
+    <Application Id="VoxelPort" Executable="VoxelPort.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Voxelport"
+        Description="VoxelPort: host a Minecraft server from your PC, no port forwarding."
+        BackgroundColor="#F3EBDC"
+        Square150x150Logo="assets\Square150x150Logo.png"
+        Square44x44Logo="assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="assets\Wide310x150Logo.png" Square310x310Logo="assets\LargeTile.png" Square71x71Logo="assets\SmallTile.png" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+</Package>

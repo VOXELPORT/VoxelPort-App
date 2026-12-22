@@ -518,4 +518,11 @@
   'Nothing yet.': '暂无。',
   'Done': '完成',
   'Failed': '失败',
+  'Use a Christmas message': "使用圣诞标语",
+  'Merry Christmas!': "圣诞快乐！",
+  'Merry Christmas, {name}!': "圣诞快乐，{name}！",
+  'Your server is online. Enjoy the holidays!': "你的服务器已上线。节日愉快！",
+  'Start a server and invite your friends for the holidays.': "启动服务器，邀请朋友一起过节。",
+  'Hide decorations': "隐藏装饰",
+  'Show decorations': "显示装饰",
 };

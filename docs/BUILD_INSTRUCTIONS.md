@@ -162,7 +162,23 @@ config only overrides the name, identifier and installer settings. The current v
 `src-tauri/Cargo.toml`, `crates/voxelport-core/Cargo.toml`, `src-tauri/tauri.conf.json` and `package.json` together (the script checks the first and third).
 
 The installer is **not code-signed**: Windows shows an "unknown publisher" warning (SmartScreen) until a code-signing certificate is added. That is separate from the update
-signature, which is what keeps updates safe. There is no Microsoft Store build, by decision.
+signature, which is what keeps updates safe. The Microsoft Store package (below) is signed by Microsoft, so it has no warning.
+
+### The Microsoft Store package
+
+`node tools/build-store.mjs` writes `release-out/VoxelPort-Store-<version>.msix`: the same app, packed with the identity of the existing Store listing
+(`src-tauri/store/`). It needs the Windows SDK (`makeappx.exe`). The package is uploaded by hand in Partner Center; the Store signs it and delivers updates.
+
+What the Store copy does differently (all decided at run time, from whether it is packaged):
+
+- it keeps everything in `%USERPROFILE%\VoxelPort`, not AppData: files a Store app creates in AppData are deleted on uninstall;
+- it never updates itself, and shows no news of new versions;
+- it registers with the relays as `store/<version>`, so the relays' newest-app-only rule (for `desktop/…`) does not block it while Microsoft is
+  still approving a new version;
+- on its first start over the old Store app, it brings that app's data across by itself.
+
+To try it on this PC: turn on Developer Mode in Windows settings, run `node tools/build-store.mjs --test-identity`, then
+`Add-AppxPackage -Register target\store\AppxManifest.xml` in PowerShell. Remove it afterwards with `Get-AppxPackage VoxelPort.StoreTest | Remove-AppxPackage`.
 
 ### Testing the installer
 

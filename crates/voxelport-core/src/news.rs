@@ -45,6 +45,13 @@ pub fn sanitize(raw: &Value) -> Vec<Value> {
         .collect()
 }
 
+/// Drops news of new versions (their id is the version tag, like `v2.0.11`). The Microsoft Store copy gets its updates from the
+/// Store, and such a message would send its users to the direct download instead.
+pub fn without_releases(items: Vec<Value>) -> Vec<Value> {
+    let is_release = |id: &str| id.strip_prefix('v').is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
+    items.into_iter().filter(|item| !item["id"].as_str().is_some_and(is_release)).collect()
+}
+
 /// Reads the news file. Blocking: call it from a worker thread.
 pub fn fetch() -> Result<Vec<Value>, String> {
     let f = Fetcher::new(HostPolicy::exact(&["voxelport.in"]), "News", "VoxelPort-App").with_timeout(Duration::from_secs(8));
@@ -80,6 +87,13 @@ mod tests {
         let many: Vec<Value> = (0..9).map(|i| json!({"id": format!("n{i}"), "title": "T"})).collect();
         assert_eq!(sanitize(&json!({"version":1,"items":many})).len(), MAX_ITEMS);
         assert!(sanitize(&json!("nope")).is_empty());
+    }
+
+    #[test]
+    fn a_store_copy_gets_no_news_of_new_versions() {
+        let items = vec![json!({"id":"v2.0.11","title":"T"}), json!({"id":"voice-chat","title":"T"}), json!({"id":"n1","title":"T"})];
+        let ids: Vec<Value> = without_releases(items).into_iter().map(|i| i["id"].clone()).collect();
+        assert_eq!(ids, vec![json!("voice-chat"), json!("n1")]);
     }
 
     #[test]

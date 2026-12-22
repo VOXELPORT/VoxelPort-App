@@ -107,23 +107,6 @@ impl Backend for TauriBackend {
     }
 }
 
-/// True when the app runs as a packaged Microsoft Store (MSIX) app, where the Store delivers updates.
-fn is_store_build() -> bool {
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
-        const APPMODEL_ERROR_NO_PACKAGE: u32 = 15700;
-        let mut len = 0u32;
-        // SAFETY: asks only for the length of the package name (a null buffer of length 0); nothing is written.
-        let rc = unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) };
-        rc != APPMODEL_ERROR_NO_PACKAGE
-    }
-    #[cfg(not(windows))]
-    {
-        false
-    }
-}
-
 /// The update source. A development build can point at a local test server.
 fn source() -> (String, String, bool) {
     #[cfg(debug_assertions)]
@@ -137,7 +120,7 @@ fn source() -> (String, String, bool) {
 /// Decides what this build can do and makes the updater for it.
 pub fn build(app: &tauri::AppHandle) -> Updater {
     let (endpoint, pubkey, overridden) = source();
-    let unsupported = if is_store_build() {
+    let unsupported = if crate::sys::is_store_build() {
         Some("store")
     } else if cfg!(debug_assertions) && !overridden {
         Some("dev")

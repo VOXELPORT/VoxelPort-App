@@ -55,6 +55,27 @@ pub fn legacy_dir() -> Option<PathBuf> {
     }
 }
 
+/// The old Microsoft Store app's data: inside this package's private storage, which a Store update keeps.
+fn old_store_data() -> Option<PathBuf> {
+    let packages = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Packages");
+    std::fs::read_dir(packages)
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("VoxelPort.Voxelport_"))
+        .map(|e| e.path().join("LocalCache").join("Roaming").join("voxelport-app"))
+        .find(|d| has_data(d))
+}
+
+/// A Microsoft Store update replaces the old Store app with this one, so its data comes across without being asked: otherwise the
+/// servers would seem to be gone. Only on the first start, while this copy has nothing of its own.
+pub fn store_upgrade(state: &AppState) -> bool {
+    crate::sys::is_store_build() && brings_itself_over(old_store_data().is_some(), marker_path(state).exists(), voxelport_core::profiles::list(&state.data_dir).is_empty())
+}
+
+fn brings_itself_over(old_data: bool, already_decided: bool, no_servers_yet: bool) -> bool {
+    old_data && !already_decided && no_servers_yet
+}
+
 fn marker_path(state: &AppState) -> PathBuf {
     state.data_dir.join(MARKER)
 }
@@ -199,4 +220,17 @@ pub fn start_handoff(app: &tauri::AppHandle) {
         let _ = voxelport_core::atomic_write(&state.data_dir.join(HANDOFF_FILE), body.to_string().as_bytes());
         HANDOFF.store(false, Ordering::SeqCst);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::brings_itself_over;
+
+    #[test]
+    fn a_store_update_brings_the_old_apps_data_over_once() {
+        assert!(brings_itself_over(true, false, true));
+        assert!(!brings_itself_over(false, false, true), "nothing to bring");
+        assert!(!brings_itself_over(true, true, true), "already done, or declined");
+        assert!(!brings_itself_over(true, false, false), "this copy already has servers of its own");
+    }
 }

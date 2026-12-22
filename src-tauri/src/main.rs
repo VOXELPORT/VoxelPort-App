@@ -184,6 +184,13 @@ async fn pump(app: tauri::AppHandle, mut rx: EventReceiver) {
 }
 
 fn main() {
+    // The Store copy keeps the browser engine's files with its own data as well: an .exe install on the same PC keeps them in AppData,
+    // and the two must not share that folder.
+    if sys::is_store_build() {
+        if let Some(home) = std::env::var_os("USERPROFILE") {
+            std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", std::path::Path::new(&home).join("VoxelPort").join("webview"));
+        }
+    }
     tauri::Builder::default()
         // One copy of the app at a time (two would share this device's token and fight over the same ports). Starting it again brings the
         // running window to the front instead. This plugin must be registered first.
@@ -201,8 +208,9 @@ fn main() {
         // The page is granted none of this plugin's commands (see capabilities/default.json): it is driven from Rust only.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
-            // The identifier is in.voxelport.app.dev, so this folder is separate from the Electron app's data.
-            let data_dir = app.path().app_data_dir()?;
+            // The identifier is in.voxelport.app.dev, so this folder is separate from the Electron app's data. A Microsoft Store
+            // copy keeps its files in the person's own folder instead (see sys::data_dir).
+            let data_dir = sys::data_dir(sys::is_store_build(), app.path().app_data_dir()?, app.path().home_dir().ok());
             std::fs::create_dir_all(&data_dir)?;
             voxelport_core::backups::set_local_time(Box::new(sys::WindowsLocalTime));
             let (server, rx) = ServerProcess::new(StopPolicy::default());
@@ -281,8 +289,9 @@ fn main() {
                 last_wake_attempt: Mutex::new(None),
             });
             tunnelsetup::load(&app.state::<AppState>());
-            // Started by the previous app's "update" button: bring its data over at once (see legacyimport.rs).
-            if legacyimport::requested(&std::env::args().collect::<Vec<_>>()) {
+            // Started by the previous app's "update" button, or a Store update over the old Store app: bring its data over at once
+            // (see legacyimport.rs).
+            if legacyimport::requested(&std::env::args().collect::<Vec<_>>()) || legacyimport::store_upgrade(&app.state::<AppState>()) {
                 legacyimport::start_handoff(app.handle());
             }
             appmisc::watch_output(app.handle());

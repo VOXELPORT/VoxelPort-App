@@ -515,4 +515,11 @@
   'Nothing yet.': 'Noch nichts.',
   'Done': 'Fertig',
   'Failed': 'Fehlgeschlagen',
+  'Use a Christmas message': "Weihnachtsnachricht verwenden",
+  'Merry Christmas!': "Frohe Weihnachten!",
+  'Merry Christmas, {name}!': "Frohe Weihnachten, {name}!",
+  'Your server is online. Enjoy the holidays!': "Dein Server ist online. Schöne Feiertage!",
+  'Start a server and invite your friends for the holidays.': "Starte einen Server und lade deine Freunde über die Feiertage ein.",
+  'Hide decorations': "Dekoration ausblenden",
+  'Show decorations': "Dekoration anzeigen",
 };

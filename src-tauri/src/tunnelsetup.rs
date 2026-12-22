@@ -387,7 +387,7 @@ pub async fn start_internal(state: &AppState, a: StartArgs) -> Value {
         bedrock_port: if a.separate_bedrock { a.udp_port } else { None },
         voice_port,
         voice_auto,
-        client: Some(format!("desktop/{}", env!("CARGO_PKG_VERSION"))),
+        client: Some(crate::sys::relay_client_name(crate::sys::is_store_build(), env!("CARGO_PKG_VERSION"))),
         sleep_asleep_at_start: state.tunnels.sleep_asleep.clone(),
     });
     broadcast_state(state);

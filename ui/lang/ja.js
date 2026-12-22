@@ -518,4 +518,11 @@
   'Nothing yet.': 'まだありません。',
   'Done': '完了',
   'Failed': '失敗',
+  'Use a Christmas message': "クリスマスのメッセージを使う",
+  'Merry Christmas!': "メリークリスマス！",
+  'Merry Christmas, {name}!': "{name}さん、メリークリスマス！",
+  'Your server is online. Enjoy the holidays!': "サーバーはオンラインです。よい休日を！",
+  'Start a server and invite your friends for the holidays.': "サーバーを起動して、休みに友だちを招待しよう。",
+  'Hide decorations': "飾りを隠す",
+  'Show decorations': "飾りを表示",
 };

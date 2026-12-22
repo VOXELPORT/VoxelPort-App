@@ -518,4 +518,11 @@
   'Nothing yet.': '아직 없습니다.',
   'Done': '완료',
   'Failed': '실패',
+  'Use a Christmas message': "크리스마스 메시지 사용",
+  'Merry Christmas!': "메리 크리스마스!",
+  'Merry Christmas, {name}!': "{name}님, 메리 크리스마스!",
+  'Your server is online. Enjoy the holidays!': "서버가 온라인입니다. 즐거운 연휴 보내세요!",
+  'Start a server and invite your friends for the holidays.': "서버를 시작하고 연휴에 친구들을 초대하세요.",
+  'Hide decorations': "장식 숨기기",
+  'Show decorations': "장식 보이기",
 };

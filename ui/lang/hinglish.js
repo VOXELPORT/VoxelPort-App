@@ -611,4 +611,11 @@
   'Action failed.': 'Action fail ho gaya.',
   'Done.': 'Ho gaya.',
   'Refresh': 'Refresh karo',
+  'Use a Christmas message': "Christmas message lagao",
+  'Merry Christmas!': "Merry Christmas!",
+  'Merry Christmas, {name}!': "Merry Christmas, {name}!",
+  'Your server is online. Enjoy the holidays!': "Tumhara server online hai. Holidays enjoy karo!",
+  'Start a server and invite your friends for the holidays.': "Server start karo aur holidays ke liye dosto ko bulao.",
+  'Hide decorations': "Decorations chhupao",
+  'Show decorations': "Decorations dikhao",
 };

@@ -1,5 +1,40 @@
 //! Small facts about this computer, read without extra dependencies.
 
+use std::path::PathBuf;
+
+/// True when the app runs as a packaged Microsoft Store (MSIX) app. The Store delivers its updates.
+pub fn is_store_build() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+        const APPMODEL_ERROR_NO_PACKAGE: u32 = 15700;
+        let mut len = 0u32;
+        // SAFETY: asks only for the length of the package name (a null buffer of length 0); nothing is written.
+        let rc = unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) };
+        rc != APPMODEL_ERROR_NO_PACKAGE
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Where this copy keeps everything (settings, servers, backups, Java). The Microsoft Store copy uses `%USERPROFILE%\VoxelPort`:
+/// files a Store app creates under AppData are deleted when it is uninstalled, and that must never take someone's worlds with it.
+/// The old Store app kept its servers in the same place (`VoxelPort\servers`).
+pub fn data_dir(store: bool, app_data: PathBuf, home: Option<PathBuf>) -> PathBuf {
+    match home {
+        Some(home) if store => home.join("VoxelPort"),
+        _ => app_data,
+    }
+}
+
+/// The name this copy gives the relays. They refuse a direct-download app (`desktop/…`) older than the newest release at once.
+/// A Store copy cannot update until Microsoft has approved the new version, so it goes by its own name.
+pub fn relay_client_name(store: bool, version: &str) -> String {
+    format!("{}/{version}", if store { "store" } else { "desktop" })
+}
+
 /// Installed memory in MB, or None when this platform can't say.
 pub fn total_memory_mb() -> Option<u64> {
     #[cfg(windows)]
@@ -120,6 +155,25 @@ mod tests {
     #[test]
     fn this_computer_reports_some_memory() {
         assert!(total_memory_mb().unwrap_or(0) > 256);
+    }
+
+    #[test]
+    fn the_store_copy_keeps_its_files_in_the_persons_own_folder() {
+        let (app_data, home) = (PathBuf::from("appdata"), PathBuf::from("home"));
+        assert_eq!(data_dir(true, app_data.clone(), Some(home.clone())), home.join("VoxelPort"));
+        assert_eq!(data_dir(false, app_data.clone(), Some(home)), app_data);
+        assert_eq!(data_dir(true, app_data.clone(), None), app_data);
+    }
+
+    #[test]
+    fn the_store_copy_has_its_own_name_at_the_relay() {
+        assert_eq!(relay_client_name(true, "2.0.11"), "store/2.0.11");
+        assert_eq!(relay_client_name(false, "2.0.11"), "desktop/2.0.11");
+    }
+
+    #[test]
+    fn a_test_run_is_not_a_store_copy() {
+        assert!(!is_store_build());
     }
 
     /// Writes to the real clipboard, so it is not run with the others: `cargo test -p voxelport-tauri clipboard -- --ignored`, then look

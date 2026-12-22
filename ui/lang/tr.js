@@ -518,4 +518,11 @@
   'Nothing yet.': 'Henüz yok.',
   'Done': 'Tamam',
   'Failed': 'Başarısız',
+  'Use a Christmas message': "Noel mesajı kullan",
+  'Merry Christmas!': "Mutlu Noeller!",
+  'Merry Christmas, {name}!': "Mutlu Noeller, {name}!",
+  'Your server is online. Enjoy the holidays!': "Sunucun çevrimiçi. İyi tatiller!",
+  'Start a server and invite your friends for the holidays.': "Bir sunucu başlat ve tatil için arkadaşlarını davet et.",
+  'Hide decorations': "Süslemeleri gizle",
+  'Show decorations': "Süslemeleri göster",
 };

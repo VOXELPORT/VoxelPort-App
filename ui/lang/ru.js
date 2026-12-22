@@ -518,4 +518,11 @@
   'Nothing yet.': 'Пока ничего.',
   'Done': 'Готово',
   'Failed': 'Не удалось',
+  'Use a Christmas message': "Поставить рождественское сообщение",
+  'Merry Christmas!': "С Рождеством!",
+  'Merry Christmas, {name}!': "С Рождеством, {name}!",
+  'Your server is online. Enjoy the holidays!': "Ваш сервер в сети. Хороших праздников!",
+  'Start a server and invite your friends for the holidays.': "Запустите сервер и пригласите друзей на праздники.",
+  'Hide decorations': "Скрыть украшения",
+  'Show decorations': "Показать украшения",
 };
