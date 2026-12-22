@@ -1,6 +1,6 @@
 [package]
 name = "voxelport-tauri"
-version = "2.0.9"
+version = "2.0.10"
 edition = "2021"
 description = "VoxelPort desktop (Tauri v2 + Rust migration build)"
 license = "MIT"

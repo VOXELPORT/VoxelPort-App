@@ -352,7 +352,7 @@ async fn bedrock_set_inner(state: &AppState, profile: &Value, id: &str, enabled:
 
     // A public tunnel only forwards UDP if it asked for it when connecting, so it reconnects with the new setting.
     if state.tunnels.public_profile().as_deref() == Some(id) {
-        tunnelsetup::tunnel_stop(state).await;
+        tunnelsetup::tunnel_stop_because(state, if enabled { "Bedrock support was turned on, so the tunnel reconnects with UDP." } else { "Bedrock support was turned off, so the tunnel reconnects without UDP." }).await;
         *state.tunnels.bedrock_restarted_for.lock().unwrap() = None;
         let udp = (updated["bedrock"] == true).then(|| local_bedrock_port(&updated));
         tunnelsetup::start_internal(state, tunnelsetup::StartArgs { local_port: updated["port"].clone(), relay_url: None, profile_id: Some(id.to_string()), udp_port: udp, separate_bedrock: true }).await;

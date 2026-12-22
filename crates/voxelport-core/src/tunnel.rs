@@ -355,6 +355,15 @@ impl Tunnel {
         self.send_cmd(Cmd::Stop);
     }
 
+    /// Like `stop`, but first writes why into the tunnel log, so a diagnostic report says who ended the tunnel.
+    pub fn stop_because(&self, reason: &str) {
+        if !self.is_live() || self.0.manual_stop.load(Ordering::SeqCst) {
+            return;
+        }
+        self.emit(TunnelEvent::Log(format!("Tunnel stopping: {reason}")));
+        self.stop();
+    }
+
     fn send_cmd(&self, c: Cmd) {
         if let Some(tx) = self.0.cmd.lock().unwrap().as_ref() {
             let _ = tx.send(c);
@@ -522,7 +531,19 @@ impl Tunnel {
                     Some(Ok(Message::Text(t))) => { if s.on_message(t.as_str(), reconnect_delay) { break if s.rejected { SessionEnd::Rejected } else { SessionEnd::Dropped }; } }
                     Some(Ok(Message::Binary(b))) => s.on_binary(&b),
                     Some(Ok(Message::Ping(d))) => { let _ = s.out.send(Out::Msg(Message::Pong(d), 0)); }
-                    Some(Ok(Message::Close(_))) | None => break SessionEnd::Dropped,
+                    Some(Ok(Message::Close(frame))) => {
+                        let why = match frame {
+                            Some(f) if !f.reason.is_empty() => format!("code {}, {}", u16::from(f.code), f.reason),
+                            Some(f) => format!("code {}", u16::from(f.code)),
+                            None => "no reason given".to_string(),
+                        };
+                        self.emit(TunnelEvent::Log(format!("Connection ended: the relay closed it ({why}).")));
+                        break SessionEnd::Dropped;
+                    }
+                    None => {
+                        self.emit(TunnelEvent::Log("Connection ended: the link to the relay was lost without a close message (network drop or relay restart).".into()));
+                        break SessionEnd::Dropped;
+                    }
                     Some(Ok(_)) => {}
                     Some(Err(e)) => { self.emit(TunnelEvent::Log(format!("Socket error: {e}"))); break SessionEnd::Dropped; }
                 },
@@ -742,6 +763,7 @@ impl Session<'_> {
                         self.emit(TunnelEvent::Rank(Some(rank.clone())));
                         // Re-register once on an entitlement change, to allocate or release voice safely.
                         if self.p.voice_auto && self.p.voice_port.is_some() && (previous.as_deref() == Some("supporter_plus") || rank == "supporter_plus") {
+                            self.log("Connection ended: your supporter plan changed, so the tunnel re-registers to update voice chat.");
                             return true;
                         }
                     }
@@ -785,7 +807,7 @@ impl Session<'_> {
     fn on_internal(&mut self, i: Internal) -> bool {
         match i {
             Internal::WriterFailed => {
-                self.log("Relay connection is stalled or broken.");
+                self.log("Connection ended: relay connection is stalled or broken (could not send to the relay).");
                 return true;
             }
             Internal::PlayerData { conn, gen, data } => {

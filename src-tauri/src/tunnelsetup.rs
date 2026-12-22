@@ -260,10 +260,10 @@ fn is_current(state: &AppState, t: &Tunnel) -> bool {
 }
 
 /// Lets go of the current tunnel: stops it now, and remembers it until it has really finished closing.
-fn retire(state: &AppState) {
+fn retire(state: &AppState, reason: &str) {
     let old = state.tunnels.tunnel.lock().unwrap().take();
     if let Some(old) = old {
-        old.stop();
+        old.stop_because(reason);
         if old.is_live() {
             *state.tunnels.retiring.lock().unwrap() = Some(old);
         }
@@ -305,7 +305,7 @@ pub async fn start_internal(state: &AppState, a: StartArgs) -> Value {
             if !dialogs::confirm_switch(&state.app, title, detail, labels).await {
                 return json!({ "ok": false, "cancelled": true });
             }
-            current.stop();
+            current.stop_because(&format!("you chose to switch the public tunnel from {current_label} to {target_label}."));
             wait_for_stopped(&current, STOP_WAIT).await;
         } else {
             return json!({ "ok": true, "alreadyRunning": true });
@@ -358,7 +358,7 @@ pub async fn start_internal(state: &AppState, a: StartArgs) -> Value {
     }
     let old = state.tunnels.tunnel.lock().unwrap().clone().filter(Tunnel::is_live);
     if let Some(old) = old {
-        old.stop();
+        old.stop_because("an older tunnel was still running and is being replaced by a new one.");
         wait_for_stopped(&old, STOP_WAIT).await;
     }
 
@@ -366,6 +366,11 @@ pub async fn start_internal(state: &AppState, a: StartArgs) -> Value {
     *state.tunnels.tunnel.lock().unwrap() = Some(tunnel.clone());
     *state.tunnels.region.lock().unwrap() = region;
     wire(state.app.clone(), tunnel.clone(), rx, public_host);
+    let started_for = match a.profile_id.as_deref().and_then(|id| profiles::get(&state.data_dir, id)) {
+        Some(p) => format!("make public for server \"{}\"", p["name"].as_str().unwrap_or("unnamed")),
+        None => "manual tunnel (a server you run yourself)".to_string(),
+    };
+    emit(state, "tunnel:log", format!("Starting tunnel: {started_for}, local port {port}."));
     emit(state, "tunnel:region", region.map(|r| json!({ "id": r.id, "label": r.label })));
     emit(state, "tunnel:name", visible_custom_address(state));
     if let Some(p) = &profile {
@@ -414,8 +419,13 @@ pub async fn make_public(state: &AppState, args: &Value) -> Value {
 }
 
 pub async fn tunnel_stop(state: &AppState) -> Value {
+    tunnel_stop_because(state, "Stop was requested (the Stop button, or the app on your behalf).").await
+}
+
+/// Stops the tunnel and writes `reason` into the tunnel log first.
+pub async fn tunnel_stop_because(state: &AppState, reason: &str) -> Value {
     state.tunnels.start_seq.fetch_add(1, Ordering::SeqCst); // cancels a start that is still picking its region
-    retire(state);
+    retire(state, reason);
     state.tunnels.sleep_asleep.store(false, Ordering::SeqCst);
     *state.tunnels.public_profile.lock().unwrap() = None;
     state.tunnels.manual.store(false, Ordering::SeqCst);
@@ -433,7 +443,7 @@ pub fn on_server_exit(state: &AppState, exited: Option<&str>) {
     if let (Some(id), Some(public), false) = (exited, state.tunnels.public_profile(), restarting || asleep) {
         if id == public {
             if let Some(t) = state.tunnels.tunnel.lock().unwrap().as_ref() {
-                t.stop();
+                t.stop_because("the server it was sharing stopped or crashed.");
             }
         }
     }
