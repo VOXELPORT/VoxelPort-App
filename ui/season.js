@@ -9,7 +9,7 @@
     const day = date.getDate();
     return (month === 11 && day >= 10) || (month === 0 && day <= 6);
   }
-  // What friends see in Minecraft's server list, for the "village fire" look: a snowman flanked by red stars around
+  // What friends see in Minecraft's server list: a snowman on each side of
   // "Merry Christmas" in white and green (§ starts a colour).
   const MOTD = '§4⛄ §fMerry §aChristmas §4⛄';
   const HIDE_KEY = 'vp.xmas';

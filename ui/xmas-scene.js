@@ -1,5 +1,5 @@
 // A pixel-art Christmas night drawn on a <canvas>: snowy block terrain, cabins with warm windows, a lit tree you can tap,
-// a snowman, gifts, northern lights, falling snow and Santa flying past. All drawn here, no images. Decorative only.
+// a campfire with a creeper in a Santa hat beside it, a snowman, gifts, northern lights, falling snow and Santa flying past. All drawn here, no images. Decorative only.
 // The same file is used by the website's home page and by the app's server list (VoxelPort-App/ui/xmas-scene.js).
 (function (root) {
   'use strict';
@@ -18,7 +18,7 @@
     const b = back.getContext('2d');
     const still = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let W = 0; let H = 0; let floor = []; let windows = []; let lanterns = []; let attics = []; let candles = []; let chimneys = []; let eaves = []; let treeLights = [];
-    let tree = null; let stars = []; let flakes = []; let sparks = []; let santa = null; let nextSanta = 75; let shooting = null;
+    let tree = null; let fire = null; let creeper = null; let stars = []; let flakes = []; let sparks = []; let santa = null; let nextSanta = 75; let shooting = null;
     let target = opts.lit === undefined ? Infinity : opts.lit; let shown = 0; let t = 0; let palette = 0; let online = false;
     let onScreen = true; let raf = 0; let last = 0; let dead = false;
 
@@ -119,6 +119,27 @@
       box(b, ribbon, x + Math.floor(size / 2) - 2, base - size - 2, 2, 2); box(b, ribbon, x + Math.floor(size / 2) + 1, base - size - 2, 2, 2);
     }
 
+    function campfire(cx) {
+      const base = flatten(cx - 10, 20);
+      for (const [dx, w] of [[-9, 4], [-3, 4], [3, 4], [7, 3]]) { box(b, '#5c6478', cx + dx, base - 2, w, 3); box(b, '#8b93a8', cx + dx, base - 2, w, 1); } // a ring of stones
+      box(b, '#5a3b26', cx - 8, base - 5, 16, 3); box(b, '#6f4528', cx - 4, base - 7, 8, 3); // crossed logs
+      fire = { x: cx, y: base - 5 };
+    }
+
+    function creeperAt(cx) { // in a Santa hat
+      const base = flatten(cx - 7, 14); const G = '#4fae6e'; const G2 = '#3e8f52'; const F = '#10221a';
+      box(b, G2, cx - 6, base - 4, 4, 4); box(b, G2, cx + 2, base - 4, 4, 4); box(b, '#2f6e3f', cx - 1, base - 3, 3, 3); // legs
+      box(b, G, cx - 4, base - 16, 8, 12); box(b, G2, cx + 1, base - 16, 3, 12);
+      const hy = base - 26;
+      box(b, G, cx - 5, hy, 10, 10); box(b, G2, cx + 2, hy, 3, 10);
+      box(b, F, cx - 4, hy + 3, 2, 2); box(b, F, cx + 2, hy + 3, 2, 2); // eyes
+      box(b, F, cx - 1, hy + 5, 2, 3); box(b, F, cx - 3, hy + 6, 2, 2); box(b, F, cx + 1, hy + 6, 2, 2); // mouth
+      box(b, '#f2f7fd', cx - 5, hy - 1, 10, 2);
+      box(b, '#d2413a', cx - 4, hy - 3, 8, 2); box(b, '#d2413a', cx - 2, hy - 5, 6, 2); box(b, '#d2413a', cx + 1, hy - 7, 4, 2); // the hat leans right
+      disc(b, '#f2f7fd', cx + 4, hy - 9, 2);
+      creeper = { x: cx, head: hy };
+    }
+
     function snowman(cx) {
       const base = flatten(cx - 8, 16);
       disc(b, '#f2f7fd', cx, base - 5, 6); disc(b, '#f2f7fd', cx, base - 13, 4); disc(b, '#f2f7fd', cx, base - 19, 3);
@@ -157,7 +178,7 @@
 
     function build() {
       const rand = seeded(20261225);
-      windows = []; lanterns = []; attics = []; candles = []; chimneys = []; eaves = []; treeLights = []; tree = null;
+      windows = []; lanterns = []; attics = []; candles = []; chimneys = []; eaves = []; treeLights = []; tree = null; fire = creeper = null;
       const wide = W >= 250;
       const low = H - (opts.ground || 16);
       floor = [];
@@ -182,17 +203,28 @@
         ? { cabins: [[0.37, '#7d2f35'], [0.77, '#2f5d8a'], [0.9, '#7d2f35']], tree: 0.62, man: 0.715, lamps: [0.04, 0.2, 0.3, 0.48, 0.545, 0.855, 0.985], candles: [0.057, 0.225, 0.276, 0.322, 0.455, 0.527, 0.685, 0.752, 0.868, 0.962], pines: [0.01, 0.075, 0.245, 0.34, 0.515, 0.965] }
         : { cabins: [[0.03, '#7d2f35'], [0.8, '#2f5d8a']], tree: 0.47, man: 0.69, lamps: [0.23, 0.77], candles: [0.15, 0.33, 0.6, 0.73], pines: [0.29, 0.96] };
       const cabins = places.cabins.map(([f, color]) => [Math.min(W - 30, at(f)), color]);
+      // The campfire and the creeper stand just left of the tree. The first house, and any lamp, lantern or pine that
+      // would be in their way, makes room.
+      const treeX = at(places.tree);
+      const creeperX = treeX - (wide ? 31 : 27); const fireX = treeX - (wide ? 57 : 46);
+      if (wide) cabins[0][0] = Math.min(cabins[0][0], treeX - 98);
+      const clear = (x) => x < fireX - 20 || x > creeperX + 8;
       cabins.forEach(([x]) => flatten(x - 2, 32));
-      flatten(at(places.tree) - 20, 40);
+      flatten(treeX - 20, 40);
+      flatten(fireX - 10, 20);
+      flatten(creeperX - 7, 14);
       flatten(at(places.man) - 8, 16);
       terrain();
-      if (wide) { const pond = at(0.11); const py = flatten(pond, 40); box(b, '#8fc3e8', pond, py, 40, 4); box(b, '#cfe8fa', pond + 4, py + 1, 12, 1); box(b, '#cfe8fa', pond + 24, py + 2, 8, 1); }
-      for (const f of places.pines) pine(at(f), groundAt(at(f)) + 2, 14 + Math.floor(rand() * 10), false);
+      if (wide && at(0.11) + 44 < cabins[0][0]) { const pond = at(0.11); const py = flatten(pond, 40); box(b, '#8fc3e8', pond, py, 40, 4); box(b, '#cfe8fa', pond + 4, py + 1, 12, 1); box(b, '#cfe8fa', pond + 24, py + 2, 8, 1); }
+      for (const f of places.pines) if (clear(at(f))) pine(at(f), groundAt(at(f)) + 2, 14 + Math.floor(rand() * 10), false);
       for (const [x, color] of cabins) cabin(x, color);
-      bigTree(at(places.tree));
+      bigTree(treeX);
+      campfire(fireX);
+      creeperAt(creeperX);
       snowman(at(places.man));
-      for (const f of places.lamps) lamp(at(f));
-      for (const f of places.candles) candle(at(f));
+      for (const f of places.lamps) if (clear(at(f))) lamp(at(f));
+      for (const f of places.candles) if (clear(at(f))) candle(at(f));
+      candle(fireX - 15); if (wide) candle(fireX + 13); // lanterns keep the fire company
 
       flakes = [];
       const count = Math.max(40, Math.min(220, Math.round((W * H) / 420)));
@@ -227,7 +259,19 @@
       box(ctx, '#7a5230', x + 1, y - 3, 5, 5); box(ctx, '#d2413a', x + 7, y - 3, 5, 5); box(ctx, '#f5cfae', x + 8, y - 6, 3, 3); box(ctx, '#ffffff', x + 8, y - 4, 4, 2); box(ctx, '#d2413a', x + 8, y - 8, 3, 2); box(ctx, '#ffffff', x + 7, y - 8, 1, 2);
     }
 
+    function flames() {
+      const flick = Math.sin(t * 0.23) * 1.2 + Math.sin(t * 0.53 + 1) * 0.8;
+      disc(ctx, `rgba(255,160,70,${(0.09 + 0.03 * Math.sin(t * 0.41)).toFixed(3)})`, fire.x, fire.y + 2, 13 + Math.round(flick));
+      for (const [x, h] of [[fire.x - 3, 5 + flick], [fire.x, 8 + flick * 1.3], [fire.x + 3, 5 - flick * 0.5]]) {
+        const tall = Math.max(3, Math.round(h));
+        box(ctx, '#ff7a2f', x - 1, fire.y - tall, 3, tall + 2);
+        box(ctx, '#ffb347', x, fire.y - tall + 1, 1, tall);
+        box(ctx, '#fff3c4', x, fire.y - tall + 2, 1, Math.max(1, tall - 2));
+      }
+    }
+
     function step() {
+      if (fire && t % (online ? 2 : 4) === 0) sparks.push({ x: fire.x - 2 + Math.random() * 5, y: fire.y - 8, vx: (Math.random() - 0.5) * 0.25, vy: -0.25 - Math.random() * 0.2, life: 24, color: Math.random() > 0.5 ? '#ffb347' : '#ff7a2f' }); // embers
       if (shown < Math.min(target, slots()) && t > 20 && t % 3 === 0) shown++;
       if (shown > Math.min(target, slots())) shown = Math.min(target, slots());
       for (const f of flakes) { f.y += f.v * f.s; f.x += Math.sin(t * 0.03 + f.p) * 0.18 + 0.05; if (f.y > H) { f.y = -2; f.x = (f.x + 37) % W; } if (f.x > W) f.x -= W; }
@@ -244,8 +288,9 @@
       sparks = sparks.filter((s) => s.life > 0);
     }
 
-    function burst(x, y, n) {
-      for (let i = 0; i < n; i++) { const a = (i / n) * 6.28; const v = 0.35 + Math.random() * 0.6; sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 16 + Math.random() * 16, color: BULBS[palette][i % BULBS[palette].length] }); }
+    function burst(x, y, n, colors) {
+      const cols = colors || BULBS[palette];
+      for (let i = 0; i < n; i++) { const a = (i / n) * 6.28; const v = 0.35 + Math.random() * 0.6; sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 16 + Math.random() * 16, color: cols[i % cols.length] }); }
     }
 
     function draw() {
@@ -288,6 +333,7 @@
         const age = (t * 0.35 + i * 12) % 36;
         disc(ctx, `rgba(214,226,246,${(0.34 - age / 120).toFixed(3)})`, Math.round(c.x + 2 + age * 0.3 + Math.sin(age * 0.3) * 2), Math.round(c.y - age * 0.7), 1 + Math.floor(age / 12));
       }
+      if (fire) flames();
       for (const s of sparks) box(ctx, s.color, s.x, s.y, s.life > 14 ? 2 : 1, s.life > 14 ? 2 : 1);
       for (const f of flakes) box(ctx, f.s === 2 ? '#ffffff' : 'rgba(233,242,255,.75)', f.x, f.y, f.s, f.s);
     }
@@ -315,13 +361,15 @@
 
     const point = (e) => { const r = canvas.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H }; };
     const onTree = (p) => tree && Math.abs(p.x - tree.x) < 22 && p.y > tree.top - 10 && p.y < tree.base;
+    const onCreeper = (p) => creeper && Math.abs(p.x - creeper.x) < 11 && p.y > creeper.head - 12 && p.y < creeper.head + 26;
     const click = (e) => {
       const p = point(e);
       if (onTree(p)) { palette = (palette + 1) % BULBS.length; burst(tree.x, tree.top + 22, 26); }
+      else if (onCreeper(p)) burst(creeper.x, creeper.head + 4, 18, ['#f2f7fd', '#ffffff', '#c3d6ee']); // a puff of snow; the hat stays
       else if (p.y < H * 0.6) { if (!santa) santa = { x: -64 }; shooting = { x: p.x, y: p.y, life: 26 }; }
       if (still) draw();
     };
-    const move = (e) => { canvas.style.cursor = onTree(point(e)) ? 'pointer' : 'default'; };
+    const move = (e) => { const p = point(e); canvas.style.cursor = onTree(p) || onCreeper(p) ? 'pointer' : 'default'; };
     canvas.addEventListener('click', click);
     canvas.addEventListener('mousemove', move);
     const sizes = new root.ResizeObserver(resize);
