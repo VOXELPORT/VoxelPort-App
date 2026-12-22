@@ -1,6 +1,6 @@
 # VoxelPort on macOS
 
-> **Paused (19 December 2026):** VoxelPort is Windows only for now, plus the terminal app for Linux. There are no new Mac builds, and the Mac app that was released (2.0.3) gets no more updates or fixes. This page is kept for anyone who still has 2.0.3 and for building a Mac version again later.
+> **Paused (19 December 2026):** The VoxelPort desktop app is Windows only for now; on Linux there is the VoxelPort agent. There are no new Mac builds, and the Mac app that was released (2.0.3) gets no more updates or fixes. This page is kept for anyone who still has 2.0.3 and for building a Mac version again later.
 
 One download works on every Mac from macOS 11 (Big Sur) on, Apple silicon (M1 and later) and Intel alike.
 

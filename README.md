@@ -40,12 +40,12 @@ The core is free. Supporter plans add extras such as custom addresses and voice 
 
 | Platform | Get it |
 |---|---|
-| Windows 10 and 11 (64-bit) | the [Microsoft Store](https://apps.microsoft.com/detail/9NGRX9CFNBD6) (recommended: signed by Microsoft, updated by the Store) |
-| Linux, and servers you run yourself | the [VoxelPort agent](https://cli.voxelport.in/agent/) |
+| Windows 10 and 11 (64-bit) | [VoxelPort-Setup.exe](https://github.com/VOXELPORT/VoxelPort-App/releases/latest/download/VoxelPort-Setup.exe) |
+| Linux, or a server you already run | the [agent](https://github.com/VOXELPORT/voxelport-agent) |
 
-Without the Store there is also [VoxelPort-Setup.exe](https://github.com/VOXELPORT/VoxelPort-App/releases/latest/download/VoxelPort-Setup.exe). It is not code-signed yet, so Windows may warn the first time: click **More info › Run anyway**. See the [releases](https://github.com/VOXELPORT/VoxelPort-App/releases).
+The app is not code-signed yet, so Windows may warn the first time: click **More info › Run anyway**. See the [releases](https://github.com/VOXELPORT/VoxelPort-App/releases).
 
-**No Mac app for now.** The Mac app that was released (2.0.3) gets no more updates or fixes. The macOS build code stays in this repository ([docs/MACOS.md](docs/MACOS.md)) in case Mac support comes back.
+**No Mac app for now.** VoxelPort is made for Windows, with the agent for Linux. The Mac app that was released (2.0.3) gets no more updates or fixes. The macOS build code stays in this repository ([docs/MACOS.md](docs/MACOS.md)) in case Mac support comes back.
 
 ## Code signing policy
 
@@ -76,7 +76,7 @@ cargo build -p voxelport-tauri
 
 Prerequisites, the generated parts, the development switches and the release build: **[docs/BUILD_INSTRUCTIONS.md](docs/BUILD_INSTRUCTIONS.md)**. Building for macOS (paused): **[docs/MACOS.md](docs/MACOS.md)**. Code layout: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**. Security model: [SECURITY.md of the previous app](https://github.com/VOXELPORT/VoxelPort-App/blob/v1.18.0/SECURITY.md).
 
-Related: [relay](https://github.com/VOXELPORT/relay) · [voxelport-agent](https://github.com/VOXELPORT/voxelport-agent) · [Voxelport-cli](https://github.com/VOXELPORT/Voxelport-cli) · [website](https://github.com/VOXELPORT/website)
+Related: [relay](https://github.com/VOXELPORT/relay) · [voxelport-agent](https://github.com/VOXELPORT/voxelport-agent) · [website](https://github.com/VOXELPORT/website)
 
 ---
 
