@@ -3,10 +3,11 @@ html.xmas .side-brand img { width: 36px; height: 36px; image-rendering: pixelate
 
 /* A string of lights across the top of the window. */
 .xmas-lights { position: fixed; left: 0; right: 0; top: 0; z-index: 46; height: 20px; display: flex; gap: 40px; padding-left: 20px; overflow: hidden; pointer-events: none; background: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'48'%20height%3D'10'%20shape-rendering%3D'crispEdges'%3E%3Cpath%20d%3D'M0%201h6v1h6v1h6v1h12v-1h6v-1h6v-1h6'%20fill%3D'none'%20stroke%3D'%23587367'%20stroke-width%3D'2'%2F%3E%3C%2Fsvg%3E") repeat-x left top; }
+/* The "village fire" look: the bulbs run warm candy-cane red, green, gold and a soft violet. */
 .xmas-lights i { flex: none; width: 8px; height: 10px; margin-top: 4px; border-radius: 3px 3px 5px 5px; background: #ff5d55; box-shadow: 0 0 8px 2px rgba(255,93,85,.5); animation: xmas-twinkle 2.6s ease-in-out infinite; }
-.xmas-lights i:nth-child(4n+2) { background: #ffd166; box-shadow: 0 0 8px 2px rgba(255,209,102,.55); animation-delay: .65s; }
-.xmas-lights i:nth-child(4n+3) { background: #5fd38a; box-shadow: 0 0 8px 2px rgba(95,211,138,.5); animation-delay: 1.3s; }
-.xmas-lights i:nth-child(4n+4) { background: #5bc0ff; box-shadow: 0 0 8px 2px rgba(91,192,255,.5); animation-delay: 1.95s; }
+.xmas-lights i:nth-child(4n+2) { background: #5fd38a; box-shadow: 0 0 8px 2px rgba(95,211,138,.5); animation-delay: .65s; }
+.xmas-lights i:nth-child(4n+3) { background: #ffd166; box-shadow: 0 0 8px 2px rgba(255,209,102,.55); animation-delay: 1.3s; }
+.xmas-lights i:nth-child(4n+4) { background: #e879f0; box-shadow: 0 0 8px 2px rgba(232,121,240,.5); animation-delay: 1.95s; }
 @keyframes xmas-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 
 /* The winter night above the server list. */

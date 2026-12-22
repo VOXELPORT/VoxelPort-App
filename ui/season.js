@@ -9,8 +9,9 @@
     const day = date.getDate();
     return (month === 11 && day >= 10) || (month === 0 && day <= 6);
   }
-  // What friends see in Minecraft's server list: red snowflakes around "Merry Christmas" in white and green (§ starts a colour).
-  const MOTD = '§c❄ §fMerry §aChristmas §c❄';
+  // What friends see in Minecraft's server list, for the "village fire" look: a snowman flanked by red stars around
+  // "Merry Christmas" in white and green (§ starts a colour).
+  const MOTD = '§4⛄ §fMerry §aChristmas §4⛄';
   const HIDE_KEY = 'vp.xmas';
   const api = { isChristmas, MOTD, get on() { return isChristmas(new Date()); } };
   root.VPSeason = api;
