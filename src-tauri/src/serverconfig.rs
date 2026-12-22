@@ -64,6 +64,7 @@ pub fn settings_get(state: &AppState, args: &Value) -> Result<Value, String> {
         "bedrock": { "supported": bedrock_supported(profile["type"].as_str().unwrap_or("")), "enabled": profile["bedrock"] == true, "port": local_bedrock_port(&profile) },
         "listing": listing,
         "totalMemMb": sys::total_memory_mb().unwrap_or(8192),
+        "java": { "required": voxelport_core::java::required_java_major(profile["version"].as_str().unwrap_or("1.20.5")), "managed": voxelport_core::java::list_managed_java(&state.data_dir) },
         "running": is_running(state, &id),
     }))
 }
@@ -115,6 +116,21 @@ pub fn settings_save(state: &AppState, args: &Value) -> Result<Value, String> {
         let ram = int_of(r).filter(|r| (512..=131_072).contains(r)).ok_or("Invalid RAM amount.")?;
         changes.insert("minRamMb".into(), json!(ram));
         changes.insert("maxRamMb".into(), json!(ram));
+    }
+    if !is_bds {
+        // Java version: a number picks that version for this server, null/0 means automatic.
+        if let Some(j) = args.get("javaChoice") {
+            match int_of(j).filter(|_| !j.is_null()) {
+                None | Some(0) => { changes.insert("javaChoice".into(), Value::Null); }
+                Some(n) if (8..=99).contains(&n) => { changes.insert("javaChoice".into(), json!(n)); }
+                Some(_) => return Err("Choose a Java version between 8 and 99.".into()),
+            }
+        }
+        if let Some(a) = args.get("jvmArgs").filter(|a| !a.is_null()) {
+            let text = a.as_str().ok_or("Invalid startup flags.")?.trim();
+            voxelport_core::server_process::parse_jvm_args(text).map_err(|e| format!("Startup flags: {e}"))?;
+            changes.insert("jvmArgs".into(), if text.is_empty() { Value::Null } else { json!(text) });
+        }
     }
     if let Some(l) = args.get("listing").filter(|l| !l.is_null() && !is_bds) {
         let enabled = l["enabled"].as_bool().ok_or("Invalid server-list setting.")?;

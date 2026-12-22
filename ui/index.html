@@ -11,6 +11,7 @@
   <script src="bedrock-server.js"></script>
   <link rel="stylesheet" href="fonts.css" />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="burger.css" />
   <link rel="stylesheet" href="theme-dark.css" />
   <link rel="stylesheet" href="theme-light.css" />
   <link rel="stylesheet" href="theme-site.css" />
@@ -447,6 +448,16 @@
         <label class="field" data-java-only>
           <span class="label">Memory (RAM) — <span id="setRamLabel">–</span> MB</span>
           <input id="setRam" type="range" min="512" step="256" />
+        </label>
+        <label class="field" data-java-only>
+          <span class="label">Java version</span>
+          <select id="setJava"></select>
+          <span class="hint" id="setJavaHint"></span>
+        </label>
+        <label class="field" data-java-only>
+          <span class="label">Startup flags (advanced)</span>
+          <input id="setJvmArgs" type="text" maxlength="1000" spellcheck="false" autocomplete="off" placeholder="-XX:+UseG1GC -Dexample=true" />
+          <span class="hint">Extra Java options, added before the server starts. Memory has its own slider above, so -Xmx and -Xms are not accepted.</span>
         </label>
         <p class="hint hidden" id="setBdsNote"></p>
         <div class="hidden" id="setBdsUpdate">
@@ -902,6 +913,7 @@
     <p class="hint diagnostic-status" id="diagnosticStatus" role="status"></p>
     <div class="foot-links">
     <span id="version"></span>
+    <button type="button" class="burger-egg" id="burgerBtn" aria-label="Secret burger">🍔</button>
     <a href="#" id="supportLink">♥ Support VoxelPort</a>
     <a href="https://www.voxelport.in" target="_blank" rel="noreferrer">voxelport.in</a>
     <a href="#" id="appSettingsLink">⚙ App settings</a>
@@ -944,5 +956,6 @@
   <script src="discord-ui.js"></script>
   <script src="nav-ui.js"></script>
   <script src="account-ui.js"></script>
+  <script src="burger.js"></script>
 </body>
 </html>

@@ -1,0 +1,12 @@
+/* The hidden burger puzzle (burger.js). */
+.burger-egg { background: none; border: 0; padding: 0; cursor: pointer; font-size: 13px; line-height: 1; opacity: .35; filter: grayscale(1); }
+.burger-egg:hover, .burger-egg:focus-visible { opacity: 1; filter: none; }
+.burger-dialog { margin: auto; background: var(--card); color: var(--ink); border: 3px solid var(--ink); border-radius: 14px; padding: 20px; width: 300px; text-align: center; }
+.burger-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+.burger-grid { display: grid; grid-template-columns: repeat(3, 80px); gap: 4px; justify-content: center; margin: 14px 0; }
+.burger-grid button { width: 80px; height: 80px; padding: 0; border: 2px solid var(--ink); border-radius: 6px; background-color: #f6e7c4; background-size: 240px 240px; cursor: pointer; box-shadow: none; }
+.burger-grid button.gap { visibility: hidden; }
+.burger-grid.solved { gap: 0; }
+.burger-grid.solved button { border: 0; border-radius: 0; visibility: visible; cursor: default; }
+html[data-theme] .burger-dialog { color: var(--s-ink, var(--ink)); }
+.burger-dialog h3 { margin: 0; }

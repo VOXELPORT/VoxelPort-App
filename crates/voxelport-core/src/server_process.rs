@@ -95,6 +95,8 @@ pub enum StartError {
     InvalidJavaPath,
     InvalidJar,
     InvalidRam,
+    /// The user's own startup flags were refused; the text says which one and why.
+    InvalidJvmArgs(String),
     Bedrock(BedrockError),
     /// A Bedrock Dedicated Server folder without its program, or with something else in its place.
     ServerExe(String),
@@ -109,6 +111,7 @@ impl std::fmt::Display for StartError {
             StartError::InvalidJavaPath => f.write_str("invalid Java path."),
             StartError::InvalidJar => f.write_str("invalid server jar name."),
             StartError::InvalidRam => f.write_str("invalid RAM allocation."),
+            StartError::InvalidJvmArgs(e) => write!(f, "invalid startup flags: {e}"),
             StartError::Bedrock(e) => write!(f, "{e}"),
             StartError::ServerExe(e) => f.write_str(e),
             StartError::Spawn(e) => write!(f, "could not start the server: {e}"),
@@ -127,13 +130,50 @@ pub struct StartConfig {
     pub max_ram_mb: u32,
     /// None means `java` from the PATH; otherwise an absolute path to a file named java or java.exe.
     pub java_path: Option<PathBuf>,
+    /// The user's own JVM flags (Settings > Startup flags), split into single arguments. Checked again in `build_command`.
+    pub extra_jvm_args: Vec<String>,
     pub bedrock: Option<BedrockOptions>,
 }
 
 impl StartConfig {
     pub fn new(server_dir: impl Into<PathBuf>, min_ram_mb: u32, max_ram_mb: u32) -> Self {
-        Self { server_dir: server_dir.into(), jar_name: "server.jar".into(), loader: None, min_ram_mb, max_ram_mb, java_path: None, bedrock: None }
+        Self { server_dir: server_dir.into(), jar_name: "server.jar".into(), loader: None, min_ram_mb, max_ram_mb, java_path: None, extra_jvm_args: Vec::new(), bedrock: None }
     }
+}
+
+/// Splits the startup flags a user typed into single arguments and refuses anything that changes what runs rather
+/// than how the JVM behaves. Only `-D…`, `-XX:…`, `-X…` and the module flags pass. RAM has its own setting, and flags
+/// that load code, attach agents or run commands are never accepted.
+pub fn parse_jvm_args(text: &str) -> Result<Vec<String>, String> {
+    if text.chars().count() > 1000 {
+        return Err("too long (1000 characters at most).".into());
+    }
+    let mut out = Vec::new();
+    for tok in text.split_whitespace() {
+        if out.len() >= 60 {
+            return Err("too many flags (60 at most).".into());
+        }
+        if !tok.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:=+/\\,@%".contains(c)) {
+            return Err(format!("'{tok}' has characters that are not allowed."));
+        }
+        let allowed = tok.starts_with("-D")
+            || tok.starts_with("-XX:")
+            || (tok.starts_with("-X") && !tok.starts_with("-XX"))
+            || ["--add-opens=", "--add-exports=", "--add-modules=", "--add-reads=", "--enable-preview", "--enable-native-access="].iter().any(|p| tok.starts_with(p));
+        if !allowed {
+            return Err(format!("'{tok}' is not accepted here (use -D…, -XX:… or -X… flags)."));
+        }
+        let lower = tok.to_ascii_lowercase();
+        if lower.starts_with("-xmx") || lower.starts_with("-xms") {
+            return Err(format!("'{tok}': set memory with the RAM slider instead."));
+        }
+        const BANNED: [&str; 11] = ["bootclasspath", "agent", "onerror", "onoutofmemory", "flags=", "vmoptionsfile", "arguments", "xrun", "xdebug", "jdwp", "unlockdiagnostic"];
+        if BANNED.iter().any(|b| lower.contains(b)) {
+            return Err(format!("'{tok}' is not allowed (it can load code or run commands)."));
+        }
+        out.push(tok.to_string());
+    }
+    Ok(out)
 }
 
 /// The program and the exact arguments, after every check. Nothing is passed through a shell.
@@ -170,6 +210,11 @@ pub fn build_command(cfg: &StartConfig) -> Result<(PathBuf, Vec<String>), StartE
         "-Dstderr.encoding=UTF-8".to_string(),
     ];
     args.extend(bedrock_args);
+    for a in &cfg.extra_jvm_args {
+        // Callers normally ran `parse_jvm_args` already; this is the second lock on the door.
+        parse_jvm_args(a).map_err(StartError::InvalidJvmArgs)?;
+        args.push(a.clone());
+    }
     if let Some((ty, build)) = &cfg.loader {
         let path = crate::server_install::forge_args(&cfg.server_dir, ty, build).map_err(|_| StartError::InvalidJar)?;
         args.push(format!("@{path}"));
@@ -702,6 +747,22 @@ mod tests {
         assert_eq!(&args[jar..], ["-jar", "server.jar", "nogui"]);
         assert!(args[..jar].iter().all(|a| a.starts_with("-D") || a.starts_with("-X")), "only JVM options come before -jar");
         assert!(args.contains(&"-DgeyserTransport=nethernet".to_string()));
+    }
+
+    #[test]
+    fn startup_flags_are_split_checked_and_placed_before_the_jar() {
+        assert_eq!(parse_jvm_args("  -XX:+UseG1GC   -Dfoo=bar \n -Xss2M").unwrap(), ["-XX:+UseG1GC", "-Dfoo=bar", "-Xss2M"]);
+        assert!(parse_jvm_args("").unwrap().is_empty());
+        for bad in ["-jar evil.jar", "-cp x", "-Xmx9G", "-Xms1G", "-javaagent:x.jar", "-agentlib:jdwp=transport=dt_socket", "-XX:OnError=calc", "-XX:OnOutOfMemoryError=calc", "-Xbootclasspath/a:x", "@args.txt", "-Dx=$(calc)", "-Dx=\"a", "-XX:Flags=x", "plain"] {
+            assert!(parse_jvm_args(bad).is_err(), "{bad}");
+        }
+        let mut cfg = StartConfig::new(std::env::temp_dir(), 1024, 2048);
+        cfg.extra_jvm_args = parse_jvm_args("-XX:+UseZGC -Dfoo=bar").unwrap();
+        let (_, args) = build_command(&cfg).unwrap();
+        let jar = args.iter().position(|a| a == "-jar").unwrap();
+        assert_eq!(&args[jar - 2..jar], ["-XX:+UseZGC", "-Dfoo=bar"]);
+        cfg.extra_jvm_args = vec!["-jar".into()];
+        assert!(matches!(build_command(&cfg), Err(StartError::InvalidJvmArgs(_))));
     }
 
     #[test]

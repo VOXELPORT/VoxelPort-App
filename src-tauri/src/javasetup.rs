@@ -28,6 +28,21 @@ impl Resolved {
     }
 }
 
+/// A Java version the user picked for this server: exactly that major, from VoxelPort's own install or from the PATH.
+/// If this PC has neither, `satisfied` is false and `required` names the version to install.
+pub async fn resolve_exact(state: &AppState, major: u32) -> Resolved {
+    use voxelport_core::java::{install_dir, java_executable_in};
+    if let Some(path) = java_executable_in(&install_dir(&state.data_dir, major)) {
+        let check = check_java(&path.to_string_lossy()).await;
+        if check.found && check.major == Some(major) {
+            return Resolved { check, required: major, satisfied: true, java_path: Some(path), managed: true };
+        }
+    }
+    let check = check_java("java").await;
+    let satisfied = check.found && check.major == Some(major);
+    Resolved { check, required: major, satisfied, java_path: None, managed: false }
+}
+
 pub async fn resolve(state: &AppState, mc_version: Option<&str>, min_major: u32) -> Resolved {
     let required = required_java_major(mc_version.filter(|v| !v.is_empty()).unwrap_or("1.20.5")).max(min_major);
     if let Some(managed) = find_managed_java(&state.data_dir, required) {
@@ -124,6 +139,10 @@ pub fn on_exit(app: &tauri::AppHandle, code: Option<i32>) {
     let state = app.state::<AppState>();
     let Some(watch) = state.java_watch.lock().unwrap().take() else { return };
     let Some(needed) = watch.needed_major else { return };
+    if voxelport_core::profiles::get(&state.data_dir, &watch.profile_id).is_some_and(|p| p["javaChoice"].as_u64().is_some()) {
+        let _ = app.emit("server:log", format!("[VoxelPort] This server needs Java {needed}, but its settings pin another Java version. Set Java version to Automatic or {needed} and start it again."));
+        return;
+    }
     if code == Some(0) {
         return;
     }

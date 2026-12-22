@@ -7,6 +7,28 @@ const setName = $('setName');
 const setPort = $('setPort');
 const setRam = $('setRam');
 const setRamLabel = $('setRamLabel');
+const setJava = $('setJava');
+const setJavaHint = $('setJavaHint');
+const setJvmArgs = $('setJvmArgs');
+
+// "Automatic" lets VoxelPort pick (and install) the Java the Minecraft version needs; a number pins that version.
+function fillJavaChoice(profile, java) {
+  const required = java.required || 8;
+  const managed = new Set(java.managed || []);
+  const versions = [...new Set([8, 11, 17, 21, 25, ...managed, profile.javaChoice || 0])].filter(Boolean).sort((a, b) => a - b);
+  setJava.innerHTML = '';
+  setJava.add(new Option(t('Automatic (recommended)'), '0'));
+  for (const v of versions) setJava.add(new Option(`Java ${v}${managed.has(v) ? ' ✓' : ''}`, String(v)));
+  setJava.value = String(profile.javaChoice || 0);
+  const updateHint = () => {
+    const v = Number(setJava.value);
+    if (!v) setJavaHint.textContent = t('Minecraft {mc} uses Java {n} or newer. VoxelPort downloads it for you if needed.', { mc: profile.version, n: required });
+    else if (v < required) setJavaHint.textContent = t('Warning: Minecraft {mc} normally needs Java {n} or newer, so this server may not start.', { mc: profile.version, n: required });
+    else setJavaHint.textContent = t('Java {v} will be used for this server (downloaded on first start if this PC does not have it).', { v });
+  };
+  setJava.onchange = updateHint;
+  updateHint();
+}
 const setFields = $('setFields');
 const setBedrock = $('setBedrock');
 const setBedrockMsg = $('setBedrockMsg');
@@ -84,6 +106,8 @@ window.openSettingsScreen = async function openSettingsScreen(id) {
   setRam.max = Math.max(1024, Math.min(totalMemMb - 1024, 32768));
   setRam.value = profile.maxRamMb;
   setRamLabel.textContent = profile.maxRamMb;
+  fillJavaChoice(profile, data.java || {});
+  setJvmArgs.value = profile.jvmArgs || '';
 
   setFields.innerHTML = '';
   // On/off switches go last so the two-column grid of inputs stays even.
@@ -212,6 +236,8 @@ setSaveBtn.addEventListener('click', async () => {
       name: setName.value,
       port: Number(setPort.value),
       ramMb: Number(setRam.value),
+      javaChoice: Number(setJava.value) || null,
+      jvmArgs: setJvmArgs.value,
       properties,
       listing: { enabled: setListed.checked, description: setListingDesc.value },
     });

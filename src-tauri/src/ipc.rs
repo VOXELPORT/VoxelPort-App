@@ -268,7 +268,15 @@ pub async fn start_profile(state: &AppState, id: &str, retried: bool) -> Result<
     let min_major = profile["javaMajor"].as_u64().unwrap_or(0) as u32;
     let version = profile["version"].as_str();
     let server_type = profile["type"].as_str().unwrap_or_default();
-    let mut java = javasetup::resolve_server(state, server_type, version, min_major).await;
+    // A Java version the user picked in the server's settings wins over the automatic choice.
+    let java_choice = profile["javaChoice"].as_u64().unwrap_or(0) as u32;
+    let mut java = if java_choice > 0 { javasetup::resolve_exact(state, java_choice).await } else { javasetup::resolve_server(state, server_type, version, min_major).await };
+    if java_choice > 0 {
+        let needs = voxelport_core::java::required_java_major(version.filter(|v| !v.is_empty()).unwrap_or("1.20.5"));
+        if java_choice < needs {
+            let _ = state.app.emit("server:log", format!("[VoxelPort] Warning: this server is set to Java {java_choice}, but Minecraft {} normally needs Java {needs} or newer. It may not start.", version.unwrap_or("?")));
+        }
+    }
     if !java.satisfied {
         state.preparing_java.store(true, Ordering::SeqCst);
         emit_app_state(state);
@@ -281,7 +289,7 @@ pub async fn start_profile(state: &AppState, id: &str, retried: bool) -> Result<
         let required = java.required;
         let mut failure = installed.err();
         if failure.is_none() {
-            java = javasetup::resolve_server(state, server_type, version, min_major).await;
+            java = if java_choice > 0 { javasetup::resolve_exact(state, java_choice).await } else { javasetup::resolve_server(state, server_type, version, min_major).await };
             if !java.satisfied {
                 failure = Some("it did not start".to_string());
             }
@@ -315,6 +323,17 @@ pub async fn start_profile(state: &AppState, id: &str, retried: bool) -> Result<
         cfg.loader = Some((ty.into(), build.into()));
     }
     cfg.java_path = java.java_path;
+    // The user's own startup flags. They were checked when saved; they are checked again here (and in build_command).
+    if let Some(text) = profile["jvmArgs"].as_str().filter(|t| !t.trim().is_empty()) {
+        match voxelport_core::server_process::parse_jvm_args(text) {
+            Ok(args) => cfg.extra_jvm_args = args,
+            Err(why) => {
+                let error = format!("The startup flags in this server's settings were refused: {why}");
+                let _ = state.app.emit("server:log", format!("[VoxelPort] {error}"));
+                return Ok(json!({ "ok": false, "error": error }));
+            }
+        }
+    }
     cfg.bedrock = tunnelsetup::bedrock_for_start(state, &profile);
     // If this start is the restart that the voice status asked for, say that voice chat is now active.
     tunnelsetup::voice_started(state, id);

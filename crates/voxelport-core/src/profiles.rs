@@ -52,6 +52,16 @@ pub fn is_valid(p: &Value) -> bool {
             return false;
         }
     }
+    if let Some(j) = opt("javaChoice") {
+        if !int_in(j, 8, 99) {
+            return false;
+        }
+    }
+    if let Some(a) = opt("jvmArgs") {
+        if !a.as_str().is_some_and(|s| s.chars().count() <= 1000) {
+            return false;
+        }
+    }
     if let Some(b) = opt("bedrock") {
         if !b.is_boolean() {
             return false;
