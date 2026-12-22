@@ -89,9 +89,10 @@ toggleBtn.addEventListener('click', async () => {
       localPort: localPort.value,
       relayUrl: relayUrl.value,
     });
-    if (res && res.cancelled) {
+    if (res && (res.cancelled || res.signIn)) {
       setRunningUI(false);
       setStatus('idle');
+      if (res.error) log(t(res.error), true);
     }
   }
 });

@@ -19,6 +19,17 @@ pub fn is_store_build() -> bool {
     }
 }
 
+/// What the Microsoft Store copy does differently on screen: it asks for Discord only when a server goes public, and does
+/// not offer cracked play. Kept apart from `is_store_build`, which also decides where data is kept.
+pub fn store_rules() -> bool {
+    // A development build can try the Store behaviour without being packaged. Compiled out of release builds.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("VOXELPORT_TEST_STORE_RULES").is_some() {
+        return true;
+    }
+    is_store_build()
+}
+
 /// Where this copy keeps everything (settings, servers, backups, Java). The Microsoft Store copy uses `%USERPROFILE%\VoxelPort`:
 /// files a Store app creates under AppData are deleted when it is uninstalled, and that must never take someone's worlds with it.
 /// The old Store app kept its servers in the same place (`VoxelPort\servers`).

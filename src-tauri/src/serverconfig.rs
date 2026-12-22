@@ -239,7 +239,7 @@ pub fn accounts_get(state: &AppState, args: &Value) -> Result<Value, String> {
     let profile = profile_of(state, args).ok_or(NOT_FOUND)?;
     let id = profile["id"].as_str().unwrap_or_default().to_string();
     let dir = dir_of(&profile);
-    Ok(json!({ "cracked": cracked::is_cracked(&dir), "loginPlugin": cracked::has_login_plugin(&dir), "canInstallLogin": profile["type"] == "paper", "running": is_running(state, &id) }))
+    Ok(json!({ "cracked": cracked::is_cracked(&dir), "loginPlugin": cracked::has_login_plugin(&dir), "canInstallLogin": profile["type"] == "paper", "running": is_running(state, &id), "offer": !sys::store_rules() }))
 }
 
 /// The one dedicated, confirmed way to change `online-mode` (see `cracked.rs`).

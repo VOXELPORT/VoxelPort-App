@@ -14,6 +14,8 @@ const check = (name, ok, detail = '') => { (ok ? pass++ : fail++); console.log(`
 
 const kill = (child) => { try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {} };
 
+const serverDir = JSON.parse(fs.readFileSync(path.join(dataDir, 'server-profiles.json'), 'utf8')).servers.find((p) => p.id === 'dev-test-1').serverDir;
+
 // Start from a clean identity (only the files the gate creates), keep the seeded server list.
 for (const f of ['device-token.json', 'discord-gate.json', 'app-session.json']) fs.rmSync(path.join(dataDir, f), { force: true });
 for (const f of fs.readdirSync(dataDir)) if (f.startsWith('device-token.unreadable-')) fs.rmSync(path.join(dataDir, f), { force: true });
@@ -21,8 +23,9 @@ for (const f of fs.readdirSync(dataDir)) if (f.startsWith('device-token.unreadab
 const accounts = spawn('node', [path.join(import.meta.dirname, 'fake-accounts.mjs'), String(ACCOUNTS)], { stdio: 'ignore', windowsHide: true });
 await sleep(600);
 
-function launch() {
-  const env = { ...process.env, PATH: `${javaDir};${process.env.PATH}`, VOXELPORT_ACCOUNTS_URL: `http://127.0.0.1:${ACCOUNTS}`, VOXELPORT_NO_BROWSER: '1', WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${CDP}` };
+function launch(extra = {}) {
+  // The relay address is a closed local port: nothing here may reach a real relay.
+  const env = { ...process.env, ...extra, PATH: `${javaDir};${process.env.PATH}`, VOXELPORT_ACCOUNTS_URL: `http://127.0.0.1:${ACCOUNTS}`, VOXELPORT_RELAY_URL: 'ws://127.0.0.1:9', VOXELPORT_NO_BROWSER: '1', WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${CDP}` };
   return spawn(exe, [], { stdio: 'ignore', env });
 }
 async function connect() {
@@ -108,6 +111,65 @@ try {
   check('sign out clears the account and blocks again', s.allowed === false && s.reason === 'signed_out' && s.discordName === null && !fs.existsSync(path.join(dataDir, 'app-session.json')), JSON.stringify(s));
   r = await page.ev("vp.setLanguage('hinglish').then(() => vp.server.start('dev-test-1'))");
   check('the refusal follows the language setting', /Pehle VoxelPort Discord/.test(r.error), JSON.stringify(r));
+
+  // The Microsoft Store copy: no sign-in until a server goes public, and no cracked play on offer.
+  page.close(); kill(app); await sleep(1500);
+  app = launch({ VOXELPORT_TEST_STORE_RULES: '1' }); page = await connect(); await sleep(2500);
+  await page.ev("vp.setLanguage('en')");
+  const asked = () => page.ev("!document.getElementById('discordGate').classList.contains('hidden')");
+  const press = (label) => page.ev(`(() => { const b = [...document.querySelectorAll('#discordGate button')].find((x) => x.textContent === ${JSON.stringify(label)}); if (b) b.click(); return !!b; })()`);
+  s = await page.ev('vp.discordState()');
+  check('Store: signed out, yet no sign-in page at start', s.allowed === false && s.reachable === true && s.gateAtPublic === true && await asked() === false, JSON.stringify(s));
+  r = await page.ev("vp.server.start('dev-test-1')");
+  check('Store: a signed-out person can start their own server', r.ok === true, JSON.stringify(r));
+  await sleep(2000);
+  check('Store: and it comes online', (await page.ev('vp.server.state()')).serverStatus === 'online');
+  check('Store: starting it did not ask for sign-in', await asked() === false);
+  r = await page.ev("vp.server.makePublic('dev-test-1')");
+  check('Store: making it public is refused until signed in', r.ok === false && /Join the VoxelPort Discord/.test(r.error), JSON.stringify(r));
+  await sleep(600);
+  check('Store: and that is when the sign-in page appears', await asked() === true);
+  check('Store: with a way to close it', await press('Not now') === true && await asked() === false);
+  await page.ev('vp.discordRecheck()'); await sleep(600);
+  check('Store: a later status update does not bring it back', await asked() === false);
+  r = await page.ev("vp.start({ localPort: 25565 })");
+  await sleep(600);
+  check('Store: sharing a server you run yourself asks the same way', r.ok === false && await asked() === true, JSON.stringify(r));
+  await press('Not now');
+  await page.ev("document.getElementById('toggleBtn').click()"); await sleep(900);
+  const share = await page.ev("[document.getElementById('toggleBtn').textContent, document.getElementById('localPort').disabled]");
+  check('Store: the Start hosting button asks too, and is not left connecting', await asked() === true && share[0] === 'Start hosting' && share[1] === false, JSON.stringify(share));
+  r = await page.ev('vp.discordSignIn()');
+  await sleep(600);
+  check('Store: signing in closes the page by itself', r.ok === true && await asked() === false, JSON.stringify(r));
+  r = await page.ev("vp.server.makePublic('dev-test-1')");
+  check('Store: and going public is no longer refused', !/Discord/.test(r.error || ''), JSON.stringify(r));
+  await page.ev('vp.stop()');
+  await page.ev('vp.discordSignOut()');
+  await sleep(2500);
+
+  const ids = (await page.ev('vp.server.templates()')).map((t) => t.id);
+  check('Store: the cracked template is not offered, the others are', !ids.includes('cracked') && ids.length >= 4, JSON.stringify(ids));
+  check('Store: no cracked card on the new-server screen', await page.ev("!document.querySelector('[data-template=cracked]')"));
+  await page.ev("window.openSettingsScreen('dev-test-1')"); await sleep(1500);
+  const accountsGroup = () => page.ev("getComputedStyle(document.getElementById('setCracked').closest('.set-group')).display");
+  check('Store: the cracked-players switch is not offered', await accountsGroup() === 'none', await accountsGroup());
+  // A server that is already in offline mode (imported, say) still shows the switch, so it can be turned off.
+  fs.writeFileSync(path.join(serverDir, 'server.properties'), 'online-mode=false\n');
+  await page.ev("window.openSettingsScreen('dev-test-1')"); await sleep(1500);
+  check('Store: a server already in offline mode still shows the switch', await accountsGroup() !== 'none');
+  fs.rmSync(path.join(serverDir, 'server.properties'), { force: true });
+
+  // The downloaded .exe is unchanged.
+  page.close(); kill(app); await sleep(1500);
+  app = launch(); page = await connect(); await sleep(2500);
+  await page.ev("vp.setLanguage('en')");
+  s = await page.ev('vp.discordState()');
+  check('.exe: signed out still shows the sign-in page at start', s.gateAtPublic === false && await asked() === true, JSON.stringify(s));
+  check('.exe: with no way to skip it', await press('Not now') === false);
+  r = await page.ev("vp.server.start('dev-test-1')");
+  check('.exe: starting a server still needs sign-in', r.ok === false && /Join the VoxelPort Discord/.test(r.error), JSON.stringify(r));
+  check('.exe: the cracked template is still offered', (await page.ev('vp.server.templates()')).some((t) => t.id === 'cracked'));
 } finally {
   page.close(); kill(app); kill(accounts);
 }

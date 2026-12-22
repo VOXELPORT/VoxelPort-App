@@ -12,7 +12,7 @@ use voxelport_core::account::{AccountOptions, OpenExternal, DEFAULT_SIGN_IN_TIME
 use voxelport_core::gate::{evaluate_gate, Gate, GateInput};
 use voxelport_core::identity::{mask_token, replace_token, short_id};
 
-use crate::{secrets, AppState};
+use crate::{secrets, sys, AppState};
 
 /// How often the app asks the accounts service again while it is open (Electron: every 15 minutes).
 pub const RECHECK: Duration = Duration::from_secs(15 * 60);
@@ -88,9 +88,15 @@ pub fn say(state: &AppState, en: &str, hinglish: &str) -> String {
 }
 
 pub fn gate_refusal(state: &AppState) -> Value {
-    json!({ "ok": false, "error": say(state,
-        "Join the VoxelPort Discord first: press Continue with Discord at the top of the app.",
-        "Pehle VoxelPort Discord join karo: app ke upar Continue with Discord dabao.") })
+    // The Store copy has no sign-in button at the top of the app: the sign-in page comes up by itself (see `ask_sign_in`).
+    let error = if sys::store_rules() {
+        say(state, "Join the VoxelPort Discord to host your server publicly.", "Apna server public karne ke liye VoxelPort Discord join karo.")
+    } else {
+        say(state,
+            "Join the VoxelPort Discord first: press Continue with Discord at the top of the app.",
+            "Pehle VoxelPort Discord join karo: app ke upar Continue with Discord dabao.")
+    };
+    json!({ "ok": false, "signIn": true, "error": error })
 }
 
 /// Everything the Discord banner and settings read (same fields as the Electron app's `discord:state`).
@@ -100,6 +106,7 @@ pub fn discord_state(state: &AppState) -> Value {
     let this_id = short_id(&state.device.lock().unwrap().token);
     let o = v.as_object_mut().expect("gate json is an object");
     o.insert("newInstall".into(), json!(!state.install.existing_install));
+    o.insert("gateAtPublic".into(), json!(sys::store_rules()));
     o.insert("reachable".into(), json!(snap.config.is_some()));
     o.insert("rank".into(), json!(snap.standing.as_ref().map(|s| s.rank.clone())));
     o.insert("planName".into(), json!(snap.standing.as_ref().map(|s| s.plan_name.clone())));
@@ -118,6 +125,14 @@ pub fn discord_state(state: &AppState) -> Value {
 
 pub fn emit_state(state: &AppState) {
     let _ = state.app.emit("discord:state", discord_state(state));
+}
+
+/// Going public was refused. Sends the new state and asks the screen for the sign-in page: the Store copy shows it only
+/// when asked.
+pub fn ask_sign_in(state: &AppState) {
+    let mut v = discord_state(state);
+    v["ask"] = json!(true);
+    let _ = state.app.emit("discord:state", v);
 }
 
 pub async fn refresh(state: &AppState) {

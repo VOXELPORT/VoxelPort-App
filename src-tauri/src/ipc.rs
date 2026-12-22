@@ -108,7 +108,7 @@ async fn dispatch(state: &AppState, channel: &str, args: Value) -> Result<Value,
 
         // Static lists and start-up defaults the screens read when they open.
         "server:types" => Ok(catalog::types()),
-        "server:templates" => Ok(catalog::templates()),
+        "server:templates" => Ok(catalog::offered_templates(sys::store_rules())),
         // The public address: the tunnel, its region, the custom address.
         "tunnel:start" => Ok(tunnelsetup::tunnel_start(state, &args).await),
         "tunnel:stop" => Ok(tunnelsetup::tunnel_stop(state).await),
@@ -223,7 +223,7 @@ async fn dispatch(state: &AppState, channel: &str, args: Value) -> Result<Value,
     }
 }
 
-/// Start a profile's server on a suitable Java (installing one when needed). Not yet ported: the backups-busy check and switching from another running server. The Discord gate is the real one: joining the VoxelPort Discord is required to use the app.
+/// Start a profile's server on a suitable Java (installing one when needed). Not yet ported: the backups-busy check and switching from another running server. The Discord gate is the real one: joining the VoxelPort Discord is required to use the .exe, and in the Store copy only to go public.
 async fn start_server(state: &AppState, args: &Value) -> Result<Value, String> {
     match str_arg(args, "id") {
         Some(id) => start_profile(state, id, false).await,
@@ -239,7 +239,8 @@ pub async fn start_profile(state: &AppState, id: &str, retried: bool) -> Result<
     let Ok(_gate) = START_GATE.try_lock() else {
         return Ok(json!({"ok":false,"error":"A server operation is in progress. Try again shortly."}));
     };
-    if !discord::current_gate(state).allowed {
+    // The Store copy lets anyone run their own server; it asks for the Discord when the server goes public (tunnelsetup.rs).
+    if !sys::store_rules() && !discord::current_gate(state).allowed {
         discord::emit_state(state);
         return Ok(discord::gate_refusal(state));
     }

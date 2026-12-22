@@ -23,6 +23,17 @@ pub fn templates() -> Value {
     catalog()["templates"].clone()
 }
 
+/// The new-server cards. The Store copy does not offer the cracked (no account needed) one.
+pub fn offered_templates(store: bool) -> Value {
+    let mut all = templates();
+    if store {
+        if let Some(list) = all.as_array_mut() {
+            list.retain(|t| t["cracked"] != true);
+        }
+    }
+    all
+}
+
 /// The `server.properties` settings a template starts a server with, as (key, value) pairs; None for an unknown template.
 pub fn template_properties(id: &str) -> Option<Vec<(String, String)>> {
     let props = catalog()["templateProperties"].get(id)?.as_object()?;
@@ -32,6 +43,14 @@ pub fn template_properties(id: &str) -> Option<Vec<(String, String)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_store_copy_offers_every_template_but_the_cracked_one() {
+        let ids = |store: bool| -> Vec<String> { offered_templates(store).as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap().to_string()).collect() };
+        let (all, store) = (ids(false), ids(true));
+        assert!(all.contains(&"cracked".to_string()));
+        assert_eq!(store, all.iter().filter(|id| *id != "cracked").cloned().collect::<Vec<_>>());
+    }
 
     #[test]
     fn the_snapshot_has_what_the_screens_need() {

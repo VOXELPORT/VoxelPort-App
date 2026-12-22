@@ -1,7 +1,7 @@
 'use strict';
 
-// "Continue with Discord": the first-run screen for new installs, a banner for people who were already
-// using VoxelPort, and the account row in Settings. All decisions come from the main process
+// "Continue with Discord": the sign-in page (at start in the .exe, only on going public in the Microsoft
+// Store copy), a banner for people who were already using VoxelPort, and the account row in Settings. All decisions come from the main process
 // (discordGate.js); this file only shows them. The session and device token never reach this page.
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -20,6 +20,7 @@
   let signingIn = false;
   let notice = '';
   let bannerDismissed = false;
+  let asked = false; // the Store copy shows the sign-in page only after someone tried to go public
 
   function el(tag, props, ...kids) {
     const node = document.createElement(tag);
@@ -47,6 +48,7 @@
   }
   const cancel = () => window.vp.discordCancel();
   const openInvite = () => window.vp.discordOpenInvite();
+  const closeGate = () => { asked = false; notice = ''; render(); };
 
   /** The buttons that move this person forward from where they are. */
   function actions(s) {
@@ -62,9 +64,13 @@
   }
 
   function renderGate() {
-    // The full login page covers the app for everyone who is not signed in, whatever the age of the install. It only waits
-    // until the accounts service has answered once: if it is down there is nothing to sign in to, and a small banner is shown instead.
-    const show = !!state && !state.allowed && state.reachable;
+    // The .exe: the full login page covers the app for everyone who is not signed in, whatever the age of the install.
+    // The Store copy: it appears only when someone tries to go public, and it can be closed.
+    // Both wait until the accounts service has answered once: if it is down there is nothing to sign in to, and a small
+    // banner is shown instead.
+    const store = !!state && state.gateAtPublic === true;
+    if (state && state.allowed) asked = false;
+    const show = !!state && !state.allowed && state.reachable && (!store || asked);
     gate.classList.toggle('hidden', !show);
     document.body.classList.toggle('discord-locked', show);
     if (!show) { gate.replaceChildren(); return; }
@@ -72,11 +78,12 @@
     const brand = el('div', { className: 'discord-brand' }, el('img', { src: 'icon.svg', width: 64, height: 64, alt: '' }),
       el('span', { className: 'brand-word' }, 'VOXEL', el('span', {}, 'PORT')));
     gate.replaceChildren(el('div', { className: 'discord-card' }, brand,
-      el('h1', { id: 'discordGateTitle', textContent: window.t('Join the VoxelPort Discord to continue') }),
-      el('p', { textContent: window.t("Everyone who uses VoxelPort joins our Discord server. It's where we share updates, giveaways and help.") }),
+      el('h1', { id: 'discordGateTitle', textContent: window.t(store ? 'Make public' : 'Join the VoxelPort Discord to continue') }),
+      el('p', { textContent: window.t(store ? 'Join the VoxelPort Discord to host your server publicly.'
+        : "Everyone who uses VoxelPort joins our Discord server. It's where we share updates, giveaways and help.") }),
       why ? el('p', { className: 'discord-why', textContent: why }) : '',
       notice ? el('p', { className: 'discord-why', role: 'alert', textContent: notice }) : '',
-      el('div', { className: 'discord-actions' }, ...actions(state))));
+      el('div', { className: 'discord-actions' }, ...actions(state), ...(store ? [button(window.t('Not now'), closeGate)] : []))));
     const first = gate.querySelector('button.primary') || gate.querySelector('button');
     if (first && !signingIn) first.focus();
   }
@@ -203,6 +210,7 @@
 
   function render() { renderBackup(); renderGate(); renderBanner(); renderSettings(); }
 
-  window.vp.on('discord:state', (next) => { state = next; render(); });
+  window.vp.on('discord:state', (next) => { state = next; if (next.ask) asked = true; render(); });
+  gate.addEventListener('keydown', (event) => { if (event.key === 'Escape' && state && state.gateAtPublic) closeGate(); });
   window.vp.discordState().then((first) => { state = first; render(); }).catch(() => {});
 })();

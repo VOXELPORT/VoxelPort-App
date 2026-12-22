@@ -288,6 +288,8 @@ window.vp.on('bedrock:progress', (p) => {
 // ─── Player accounts: cracked (offline-mode) servers ──────────────────────
 
 function renderAccounts(acc) {
+  // The Store copy does not offer offline mode. A server already in it keeps the switch, so it can be turned off.
+  setCracked.closest('.set-group').style.display = acc.offer === false && !acc.cracked ? 'none' : '';
   setCracked.checked = acc.cracked;
   setCrackedWarn.classList.toggle('hidden', !acc.cracked);
   // The login plugin (AuthMe) is for Paper servers; hide the button once it's installed.

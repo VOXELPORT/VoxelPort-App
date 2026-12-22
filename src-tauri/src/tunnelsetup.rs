@@ -273,7 +273,7 @@ fn retire(state: &AppState, reason: &str) {
 pub async fn start_internal(state: &AppState, a: StartArgs) -> Value {
     // Joining the VoxelPort Discord is required to host publicly. Private and LAN play never reach this function.
     if !discord::current_gate(state).allowed {
-        discord::emit_state(state);
+        discord::ask_sign_in(state);
         return discord::gate_refusal(state);
     }
     let port = match &a.local_port {
